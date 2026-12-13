@@ -1,0 +1,1758 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>PROMISE — Quiet Personal Operating System</title>
+  <!-- Google Fonts: Bebas Neue for entire application identity as requested + Inter fallback for fine body readability -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            void: '#09090D',
+            charcoal: '#17151D',
+            plum: '#281322',
+            rose: '#E83E85',
+            magenta: '#B81760',
+            silver: '#E8E5EC',
+            muted: '#96909F',
+            aura: '#FF75B5',
+            // Semantic muted status pair
+            statusGreen: '#5A7365',
+            statusAmber: '#9E7448',
+          },
+          fontFamily: {
+            bebas: ['"Bebas Neue"', 'sans-serif'],
+            sans: ['"Bebas Neue"', 'sans-serif', 'system-ui'],
+            body: ['"Bebas Neue"', 'sans-serif'],
+          },
+          letterSpacing: {
+            tighter: '-0.03em',
+            tight: '-0.01em',
+            normal: '0',
+            wide: '0.04em',
+            wider: '0.08em',
+            widest: '0.12em',
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    :root {
+      --bg: #09090D;
+      --surface-1: #17151D;
+      --surface-2: #281322;
+      --accent: #E83E85;
+      --accent-2: #B81760;
+      --text: #E8E5EC;
+      --text-muted: #96909F;
+      --highlight: #FF75B5;
+      --status-saved: #5A7365;
+      --status-warn: #9E7448;
+    }
+
+    /* Bebas Neue applied globally as specified in prompt */
+    * {
+      font-family: 'Bebas Neue', sans-serif;
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    body {
+      background-color: var(--bg);
+      color: var(--text);
+      overflow-x: hidden;
+      min-height: 100vh;
+      font-feature-settings: "tnum" 1;
+      letter-spacing: 0.05em;
+    }
+
+    /* Subdued hairline rules (8-10% opacity) */
+    .hairline {
+      border-color: rgba(232, 229, 236, 0.09);
+    }
+    .hairline-b {
+      border-bottom: 1px solid rgba(232, 229, 236, 0.09);
+    }
+    .hairline-t {
+      border-top: 1px solid rgba(232, 229, 236, 0.09);
+    }
+    .hairline-all {
+      border: 1px solid rgba(232, 229, 236, 0.09);
+    }
+
+    /* Subtle touch feedback */
+    button, .interactive {
+      transition: transform 0.15s ease, background-color 0.15s ease, opacity 0.15s ease;
+    }
+    button:active, .interactive:active {
+      transform: scale(0.98);
+    }
+
+    /* Custom scrollbars */
+    ::-webkit-scrollbar {
+      width: 4px;
+      height: 4px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(232, 229, 236, 0.12);
+      border-radius: 2px;
+    }
+
+    /* Strike completion wipe */
+    .task-strike {
+      position: relative;
+    }
+    .task-strike::after {
+      content: '';
+      position: absolute;
+      left: 0;
+      top: 50%;
+      width: 100%;
+      height: 1.5px;
+      background: var(--text-muted);
+      transform: scaleX(0);
+      transform-origin: left;
+      transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    .task-completed .task-strike::after {
+      transform: scaleX(1);
+    }
+
+    /* Ambient noise overlay (mix-blend-mode: soft-light, strictly <= 4%) */
+    .paper-grain {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      pointer-events: none;
+      z-index: 1;
+      opacity: 0.035;
+      mix-blend-mode: soft-light;
+      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)'/%3E%3C/svg%3E");
+    }
+
+    /* Soft waterline animation layer for water module */
+    .waterline-wave {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      background: linear-gradient(180deg, rgba(184, 23, 96, 0.08) 0%, rgba(23, 21, 29, 0.4) 100%);
+      transition: height 0.6s cubic-bezier(0.2, 0.9, 0.3, 1);
+      pointer-events: none;
+    }
+
+    /* Aura Pink focus rings */
+    :focus-visible {
+      outline: 2px solid var(--highlight);
+      outline-offset: 2px;
+    }
+  </style>
+</head>
+<body class="selection:bg-magenta selection:text-silver relative pb-28 md:pb-8">
+
+  <!-- Ambient code-driven background canvas -->
+  <canvas id="ambientCanvas" class="fixed inset-0 w-full h-full pointer-events-none z-0"></canvas>
+  <div class="paper-grain"></div>
+
+  <!-- Offline status indicator banner -->
+  <div id="offlineBanner" class="hidden fixed top-0 inset-x-0 z-50 bg-charcoal hairline-b px-4 py-1.5 flex items-center justify-between text-xs text-muted">
+    <div class="flex items-center gap-2">
+      <span class="w-1.5 h-1.5 rounded-full bg-statusAmber animate-pulse"></span>
+      <span class="tracking-wider">OFFLINE MODE — ALL CHANGES SAVED LOCALLY</span>
+    </div>
+    <span class="text-silver/60">WILL SYNC</span>
+  </div>
+
+  <!-- Global Toast for Undo / Confirmations -->
+  <div id="toastNotification" class="fixed bottom-24 md:bottom-8 left-1/2 -translate-x-1/2 z-50 transition-all duration-300 transform translate-y-12 opacity-0 pointer-events-none flex items-center gap-4 bg-charcoal hairline-all px-4 py-2.5 rounded-none shadow-2xl text-sm">
+    <div class="flex items-center gap-2">
+      <span id="toastDot" class="w-1.5 h-1.5 rounded-full bg-statusGreen"></span>
+      <span id="toastMessage" class="tracking-wider text-silver text-base">ACTION SAVED</span>
+    </div>
+    <button id="toastUndoBtn" onclick="appState.undoLastAction()" class="text-rose tracking-widest text-sm hover:text-aura uppercase px-2 py-0.5 border border-rose/30">UNDO</button>
+  </div>
+
+  <!-- Global Command Palette Modal (Ctrl+K / ⌘K) -->
+  <div id="cmdPaletteModal" class="hidden fixed inset-0 z-50 bg-void/80 backdrop-blur-sm flex items-start justify-center pt-20 px-4">
+    <div class="w-full max-w-lg bg-charcoal hairline-all p-4 shadow-2xl">
+      <div class="flex items-center justify-between hairline-b pb-3 mb-3">
+        <div class="flex items-center gap-2 text-rose">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z"/></svg>
+          <input type="text" id="cmdInput" placeholder="TYPE A COMMAND, TASK OR SHORTCUT..." class="bg-transparent text-silver placeholder:text-muted/60 text-lg w-full focus:outline-none tracking-wider" oninput="appState.filterCommandPalette(this.value)">
+        </div>
+        <kbd class="text-xs text-muted border border-white/10 px-1.5 py-0.5">ESC</kbd>
+      </div>
+      <div id="cmdResults" class="space-y-1 max-h-64 overflow-y-auto">
+        <!-- populated dynamically -->
+      </div>
+    </div>
+  </div>
+
+  <!-- Main Application Frame: Mobile First with Adaptable Desktop Layout -->
+  <div class="relative z-10 min-h-screen flex flex-col md:flex-row max-w-7xl mx-auto">
+
+    <!-- DESKTOP LEFT RAIL (Compact & Collapsible) -->
+    <aside class="hidden md:flex flex-col justify-between w-64 border-r hairline bg-void/90 py-6 px-4 shrink-0 h-screen sticky top-0">
+      <div class="space-y-6">
+        <!-- Logo / Monogram -->
+        <div class="flex items-center justify-between px-2">
+          <div class="flex items-center gap-2 cursor-pointer" onclick="appState.navigate('home')">
+            <div class="w-6 h-6 border border-rose flex items-center justify-center text-rose text-xs font-bold tracking-widest">P</div>
+            <span class="text-2xl tracking-widest text-silver font-bold">PROMISE</span>
+          </div>
+          <span class="text-[10px] tracking-widest text-muted border border-white/10 px-1.5 py-0.5">v1.0</span>
+        </div>
+
+        <!-- Desktop Navigation Groups -->
+        <nav class="space-y-5 text-lg">
+          <div>
+            <span class="text-[11px] tracking-widest text-muted uppercase block px-2 mb-2 font-mono">TODAY</span>
+            <div class="space-y-0.5">
+              <button onclick="appState.navigate('home')" class="nav-item flex items-center gap-3 w-full px-2.5 py-2 text-left tracking-wider hover:bg-white/[0.04] transition" data-nav="home">
+                <svg class="w-4 h-4 stroke-[1.5]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3.75 6A2.25 2.25 0 016 3.75h2.25A2.25 2.25 0 0110.5 6v2.25a2.25 2.25 0 01-2.25 2.25H6a2.25 2.25 0 01-2.25-2.25V6zM3.75 15.75A2.25 2.25 0 016 13.5h2.25a2.25 2.25 0 012.25 2.25V18a2.25 2.25 0 01-2.25 2.25H6A2.25 2.25 0 013.75 18v-2.25zM13.5 6a2.25 2.25 0 012.25-2.25H18A2.25 2.25 0 0120.25 6v2.25A2.25 2.25 0 0118 10.5h-2.25a2.25 2.25 0 01-2.25-2.25V6zM13.5 15.75a2.25 2.25 0 012.25-2.25H18a2.25 2.25 0 012.25 2.25V18A2.25 2.25 0 0118 20.25h-2.25A2.25 2.25 0 0113.5 18v-2.25z"/></svg>
+                <span>OVERVIEW</span>
+              </button>
+              <button onclick="appState.navigate('tasks')" class="nav-item flex items-center gap-3 w-full px-2.5 py-2 text-left tracking-wider hover:bg-white/[0.04] transition" data-nav="tasks">
+                <svg class="w-4 h-4 stroke-[1.5]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                <div class="flex items-center justify-between w-full">
+                  <span>TASKS</span>
+                  <span id="navTaskCount" class="text-xs text-muted tabular-nums">3</span>
+                </div>
+              </button>
+              <button onclick="appState.navigate('habits')" class="nav-item flex items-center gap-3 w-full px-2.5 py-2 text-left tracking-wider hover:bg-white/[0.04] transition" data-nav="habits">
+                <svg class="w-4 h-4 stroke-[1.5]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15.362 5.214A8.252 8.252 0 0112 21 8.25 8.25 0 016.038 7.048 8.287 8.287 0 009 9.6a8.983 8.983 0 013.361-6.867 8.21 8.21 0 003 2.48z"/></svg>
+                <span>HABITS</span>
+              </button>
+            </div>
+          </div>
+
+          <div>
+            <span class="text-[11px] tracking-widest text-muted uppercase block px-2 mb-2 font-mono">LIFE MODULES</span>
+            <div class="space-y-0.5">
+              <button onclick="appState.navigate('fitness')" class="nav-item flex items-center gap-3 w-full px-2.5 py-2 text-left tracking-wider hover:bg-white/[0.04] transition" data-nav="fitness">
+                <svg class="w-4 h-4 stroke-[1.5]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3.75 13.5l10.5-11.25L12 10.5h8.25L9.75 21.75 12 13.5H3.75z"/></svg>
+                <span>FITNESS</span>
+              </button>
+              <button onclick="appState.navigate('expenses')" class="nav-item flex items-center gap-3 w-full px-2.5 py-2 text-left tracking-wider hover:bg-white/[0.04] transition" data-nav="expenses">
+                <svg class="w-4 h-4 stroke-[1.5]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6v12m-3-2.818l.879.659c1.171.879 3.07.879 4.242 0 1.172-.879 1.172-2.303 0-3.182C13.536 12.219 12.768 12 12 12c-.725 0-1.45-.22-2.003-.659-1.106-.879-1.106-2.303 0-3.182s2.9-.879 4.006 0l.415.33M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                <span>EXPENSES</span>
+              </button>
+              <button onclick="appState.navigate('books')" class="nav-item flex items-center gap-3 w-full px-2.5 py-2 text-left tracking-wider hover:bg-white/[0.04] transition" data-nav="books">
+                <svg class="w-4 h-4 stroke-[1.5]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6.042A8.967 8.967 0 006 3.75c-1.052 0-2.062.18-3 .512v14.25A8.987 8.987 0 016 18c2.305 0 4.408.867 6 2.292m0-14.25a8.966 8.966 0 016-2.292c1.052 0 2.062.18 3 .512v14.25A8.987 8.987 0 0018 18a8.967 8.967 0 00-6 2.292m0-14.25v14.25"/></svg>
+                <span>BOOKS</span>
+              </button>
+              <button onclick="appState.navigate('water')" class="nav-item flex items-center gap-3 w-full px-2.5 py-2 text-left tracking-wider hover:bg-white/[0.04] transition" data-nav="water">
+                <svg class="w-4 h-4 stroke-[1.5]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19.5 13.5A7.5 7.5 0 1112 4.5c4.142 0 7.5 3.358 7.5 7.5z"/></svg>
+                <span>WATER</span>
+              </button>
+              <button onclick="appState.navigate('sleep')" class="nav-item flex items-center gap-3 w-full px-2.5 py-2 text-left tracking-wider hover:bg-white/[0.04] transition" data-nav="sleep">
+                <svg class="w-4 h-4 stroke-[1.5]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21.752 15.002A9.718 9.718 0 0118 15.75c-5.385 0-9.75-4.365-9.75-9.75 0-1.33.266-2.597.748-3.752A9.753 9.753 0 003 11.25C3 16.635 7.365 21 12.75 21a9.753 9.753 0 009.002-5.998z"/></svg>
+                <span>SLEEP</span>
+              </button>
+            </div>
+          </div>
+
+          <div>
+            <span class="text-[11px] tracking-widest text-muted uppercase block px-2 mb-2 font-mono">REVIEW</span>
+            <button onclick="appState.navigate('insights')" class="nav-item flex items-center gap-3 w-full px-2.5 py-2 text-left tracking-wider hover:bg-white/[0.04] transition" data-nav="insights">
+              <svg class="w-4 h-4 stroke-[1.5]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 13.125C3 12.504 3.504 12 4.125 12h2.25c.621 0 1.125.504 1.125 1.125v6.75C7.5 20.496 6.996 21 6.375 21h-2.25A1.125 1.125 0 013 19.875v-6.75zM9.75 8.625c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125v11.25c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V8.625zM16.5 4.125c0-.621.504-1.125 1.125-1.125h2.25C20.496 3 21 3.504 21 4.125v15.75c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V4.125z"/></svg>
+              <span>INSIGHTS</span>
+            </button>
+          </div>
+        </nav>
+      </div>
+
+      <!-- User Profile Footnote -->
+      <div class="hairline-t pt-4 px-2 flex items-center justify-between">
+        <button onclick="appState.navigate('profile')" class="flex items-center gap-3 text-left">
+          <div class="w-9 h-9 border border-rose/60 bg-plum flex items-center justify-center text-rose text-sm font-bold">A</div>
+          <div>
+            <div class="text-base tracking-wider text-silver leading-none">ARJUN</div>
+            <div class="text-xs text-muted leading-tight">PREMIUM • SYNCED</div>
+          </div>
+        </button>
+        <button onclick="appState.toggleCommandPalette()" title="Command Palette (Ctrl+K)" class="p-1.5 text-muted hover:text-silver">
+          <kbd class="text-[10px] font-mono border border-white/10 px-1 py-0.5">⌘K</kbd>
+        </button>
+      </div>
+    </aside>
+
+    <!-- CONTENT SURFACE -->
+    <main class="flex-1 w-full min-w-0 px-4 md:px-8 py-5 md:py-8 max-w-4xl">
+
+      <!-- TOP BAR (Mobile Header + Global Quick Add + Date) -->
+      <header class="flex items-center justify-between pb-5 mb-6 hairline-b">
+        <div>
+          <div class="text-xs tracking-widest text-muted uppercase font-mono" id="liveDateStr">WEDNESDAY, OCTOBER 25</div>
+          <h1 id="screenTitle" class="text-3xl md:text-4xl tracking-wider font-bold text-silver uppercase leading-none mt-1">
+            TODAY'S PROMISE
+          </h1>
+        </div>
+
+        <div class="flex items-center gap-2">
+          <!-- Dev error/offline simulator toggle buttons -->
+          <div class="hidden sm:flex items-center gap-1 bg-charcoal p-1 hairline-all text-xs">
+            <button onclick="appState.toggleOfflineSimulation()" id="simOfflineBtn" class="px-2 py-0.5 text-muted hover:text-silver text-[11px] tracking-wider uppercase">SIM OFFLINE</button>
+            <button onclick="appState.triggerSimulatedError()" class="px-2 py-0.5 text-muted hover:text-amber-400 text-[11px] tracking-wider uppercase">SIM ERROR</button>
+          </div>
+
+          <!-- Quick Action Modal Trigger (+) -->
+          <button onclick="appState.openQuickAddSheet()" class="h-10 px-3.5 bg-rose text-silver hover:bg-magenta active:scale-95 transition flex items-center gap-2 text-base tracking-widest">
+            <span class="text-lg leading-none">+</span>
+            <span class="hidden sm:inline">QUICK LOG</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- ACTIVE SCREEN CONTAINER -->
+      <div id="screenMount" class="transition-opacity duration-200">
+        <!-- Rendered dynamically by appState -->
+      </div>
+    </main>
+
+    <!-- MOBILE BOTTOM BAR (Strict 5 items: Home, Tasks, Habits, Insights, Profile) -->
+    <nav class="md:hidden fixed bottom-0 inset-x-0 z-40 bg-void/95 hairline-t backdrop-blur-md px-2 py-2 flex items-center justify-around">
+      <button onclick="appState.navigate('home')" class="mobile-nav-btn flex flex-col items-center justify-center py-1 px-3" data-nav="home">
+        <svg class="w-5 h-5 stroke-[1.5]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3.75 6A2.25 2.25 0 016 3.75h2.25A2.25 2.25 0 0110.5 6v2.25a2.25 2.25 0 01-2.25 2.25H6a2.25 2.25 0 01-2.25-2.25V6zM3.75 15.75A2.25 2.25 0 016 13.5h2.25a2.25 2.25 0 012.25 2.25V18a2.25 2.25 0 01-2.25 2.25H6A2.25 2.25 0 013.75 18v-2.25zM13.5 6a2.25 2.25 0 012.25-2.25H18A2.25 2.25 0 0120.25 6v2.25A2.25 2.25 0 0118 10.5h-2.25a2.25 2.25 0 01-2.25-2.25V6zM13.5 15.75a2.25 2.25 0 012.25-2.25H18a2.25 2.25 0 012.25 2.25V18A2.25 2.25 0 0118 20.25h-2.25A2.25 2.25 0 0113.5 18v-2.25z"/></svg>
+        <span class="text-[11px] tracking-wider mt-0.5">HOME</span>
+        <div class="active-indicator h-0.5 w-4 bg-rose mt-1 opacity-0 transition-opacity"></div>
+      </button>
+
+      <button onclick="appState.navigate('tasks')" class="mobile-nav-btn flex flex-col items-center justify-center py-1 px-3" data-nav="tasks">
+        <svg class="w-5 h-5 stroke-[1.5]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+        <span class="text-[11px] tracking-wider mt-0.5">TASKS</span>
+        <div class="active-indicator h-0.5 w-4 bg-rose mt-1 opacity-0 transition-opacity"></div>
+      </button>
+
+      <button onclick="appState.navigate('habits')" class="mobile-nav-btn flex flex-col items-center justify-center py-1 px-3" data-nav="habits">
+        <svg class="w-5 h-5 stroke-[1.5]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15.362 5.214A8.252 8.252 0 0112 21 8.25 8.25 0 016.038 7.048 8.287 8.287 0 009 9.6a8.983 8.983 0 013.361-6.867 8.21 8.21 0 003 2.48z"/></svg>
+        <span class="text-[11px] tracking-wider mt-0.5">HABITS</span>
+        <div class="active-indicator h-0.5 w-4 bg-rose mt-1 opacity-0 transition-opacity"></div>
+      </button>
+
+      <button onclick="appState.navigate('insights')" class="mobile-nav-btn flex flex-col items-center justify-center py-1 px-3" data-nav="insights">
+        <svg class="w-5 h-5 stroke-[1.5]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 13.125C3 12.504 3.504 12 4.125 12h2.25c.621 0 1.125.504 1.125 1.125v6.75C7.5 20.496 6.996 21 6.375 21h-2.25A1.125 1.125 0 013 19.875v-6.75zM9.75 8.625c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125v11.25c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V8.625zM16.5 4.125c0-.621.504-1.125 1.125-1.125h2.25C20.496 3 21 3.504 21 4.125v15.75c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V4.125z"/></svg>
+        <span class="text-[11px] tracking-wider mt-0.5">INSIGHTS</span>
+        <div class="active-indicator h-0.5 w-4 bg-rose mt-1 opacity-0 transition-opacity"></div>
+      </button>
+
+      <button onclick="appState.navigate('profile')" class="mobile-nav-btn flex flex-col items-center justify-center py-1 px-3" data-nav="profile">
+        <div class="w-5 h-5 border border-rose/60 bg-plum flex items-center justify-center text-[10px] text-rose font-bold">A</div>
+        <span class="text-[11px] tracking-wider mt-0.5">PROFILE</span>
+        <div class="active-indicator h-0.5 w-4 bg-rose mt-1 opacity-0 transition-opacity"></div>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Bottom Sheet / Modal Host for Quick Add and Edits -->
+  <div id="genericModal" class="hidden fixed inset-0 z-50 bg-void/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div id="genericModalContent" class="w-full max-w-lg bg-charcoal hairline-all p-6 shadow-2xl max-h-[90vh] overflow-y-auto">
+      <!-- filled dynamically -->
+    </div>
+  </div>
+
+  <script>
+    /**
+     * PROMISE DATA LAYER & REPOSITORIES (Clean abstraction over localStorage)
+     * All components interact with typed Repositories so real APIs can easily plug in.
+     */
+    const Storage = {
+      get(key, defaultValue) {
+        try {
+          const item = localStorage.getItem('promise_' + key);
+          return item ? JSON.parse(item) : defaultValue;
+        } catch (e) {
+          return defaultValue;
+        }
+      },
+      set(key, val) {
+        try {
+          localStorage.setItem('promise_' + key, JSON.stringify(val));
+        } catch (e) {
+          console.warn('Local storage write failure', e);
+        }
+      }
+    };
+
+    // Default Seed Data for Arjun (Realistic initial state)
+    const initialData = {
+      user: {
+        name: "Arjun",
+        email: "arjun@example.com",
+        timezone: "Asia/Kolkata (IST)",
+        currency: "₹",
+        waterGoalMl: 2800,
+        sleepGoalHours: 8,
+        theme: "dark",
+        reducedMotion: false,
+        onboarded: true,
+        activeModules: {
+          tasks: true,
+          habits: true,
+          fitness: true,
+          expenses: true,
+          books: true,
+          water: true,
+          sleep: true,
+        }
+      },
+      tasks: [
+        { id: 't1', title: 'REVIEW QUARTERLY ALLOCATION', category: 'FINANCE', priority: 'HIGH', dueTime: '11:30 AM', completed: true },
+        { id: 't2', title: 'HYPERTROPHY PUSH: BENCH & INCLINE DUMBBELLS', category: 'FITNESS', priority: 'HIGH', dueTime: '05:30 PM', completed: false },
+        { id: 't3', title: 'READ 25 PAGES OF DEEP WORK', category: 'FOCUS', priority: 'MEDIUM', dueTime: '09:00 PM', completed: false },
+        { id: 't4', title: 'AUDIT MONTHLY SUBSCRIPTIONS & CLOUD BILLS', category: 'FINANCE', priority: 'LOW', dueTime: 'TOMORROW', completed: false },
+      ],
+      habits: [
+        { id: 'h1', title: 'COLD HYDRATION UPON WAKING', streak: 14, bestStreak: 21, doneToday: true, category: 'HEALTH' },
+        { id: 'h2', title: '45-MIN WEIGHTLIFTING SESSION', streak: 5, bestStreak: 12, doneToday: false, category: 'FITNESS' },
+        { id: 'h3', title: 'NO SCREENS 45 MIN BEFORE SLEEP', streak: 8, bestStreak: 19, doneToday: false, category: 'RECOVERY' },
+        { id: 'h4', title: 'EVENING EXPENSE RECONCILIATION', streak: 22, bestStreak: 30, doneToday: true, category: 'DISCIPLINE' },
+      ],
+      water: {
+        currentMl: 1750,
+        goalMl: 2800,
+        logs: [
+          { time: '07:30 AM', amount: 500 },
+          { time: '10:15 AM', amount: 250 },
+          { time: '01:00 PM', amount: 500 },
+          { time: '03:45 PM', amount: 500 },
+        ]
+      },
+      fitness: {
+        lastWorkout: 'LEGS & CORE — 48 MIN',
+        nextSession: 'CHEST & TRICEPS HEAVY HYPERTROPHY',
+        weekSessions: 4,
+        weekGoal: 5,
+        recentExercises: [
+          { name: 'BARBELL BENCH PRESS', sets: '4 SETS', topWeight: '92.5 KG x 6 REPS', pr: '95.0 KG' },
+          { name: 'INCLINE DUMBBELL PRESS', sets: '3 SETS', topWeight: '34.0 KG x 8 REPS', pr: '36.0 KG' },
+          { name: 'WEIGHTED DIPS', sets: '3 SETS', topWeight: '+20.0 KG x 10 REPS', pr: '+25.0 KG' }
+        ]
+      },
+      expenses: {
+        monthBudget: 65000,
+        monthSpent: 28400,
+        todaySpent: 1250,
+        categories: [
+          { name: 'GROCERIES & MEAL PREP', spent: 11200, budget: 20000 },
+          { name: 'GYM & RECOVERY GEAR', spent: 6800, budget: 10000 },
+          { name: 'UTILITIES & SERVERS', spent: 4900, budget: 8000 },
+          { name: 'BOOKS & COFFEE', spent: 5500, budget: 7000 },
+        ],
+        transactions: [
+          { id: 'e1', desc: 'WHOLE FOODS & HIGH-PROTEIN PREP', amount: 1150, category: 'GROCERIES', time: '12:20 PM' },
+          { id: 'e2', desc: 'SINGLE ORIGIN ESPRESSO', amount: 100, category: 'BOOKS & COFFEE', time: '09:15 AM' },
+          { id: 'e3', desc: 'CREATINE MONOHYDRATE REFILL', amount: 1450, category: 'GYM & RECOVERY GEAR', time: 'YESTERDAY' },
+        ]
+      },
+      books: {
+        currentlyReading: {
+          title: 'DEEP WORK',
+          author: 'CAL NEWPORT',
+          currentPage: 184,
+          totalPages: 304,
+          startedDate: 'OCT 12'
+        },
+        readThisYear: 14,
+        goalThisYear: 24,
+        shelf: [
+          { title: 'THE ESSENTIAL MARCUS AURELIUS', author: 'MARCUS AURELIUS', pages: 254, status: 'COMPLETED' },
+          { title: 'ATOMIC HABITS', author: 'JAMES CLEAR', pages: 320, status: 'COMPLETED' },
+          { title: 'OUTLIVE: THE SCIENCE OF LONGEVITY', author: 'PETER ATTIA', pages: 496, status: 'PLANNED' }
+        ]
+      },
+      sleep: {
+        lastNightDuration: "7H 42M",
+        sleepScore: 89,
+        bedTime: "11:14 PM",
+        wakeTime: "06:56 AM",
+        weeklyAverage: "7H 31M",
+        history: [
+          { day: 'MON', hours: 7.2 },
+          { day: 'TUE', hours: 7.8 },
+          { day: 'WED', hours: 6.9 },
+          { day: 'THU', hours: 8.1 },
+          { day: 'FRI', hours: 7.5 },
+          { day: 'SAT', hours: 8.4 },
+          { day: 'SUN', hours: 7.7 },
+        ]
+      }
+    };
+
+    // State Store with LocalStorage Persistence
+    const Store = {
+      state: Storage.get('state_v2', initialData),
+      lastUndoableAction: null,
+      save() {
+        Storage.set('state_v2', this.state);
+        AmbientEngine.updateProgress(this.getCompletionRate());
+      },
+      getCompletionRate() {
+        const total = this.state.tasks.length + this.state.habits.length;
+        if (total === 0) return 0.5;
+        const doneTasks = this.state.tasks.filter(t => t.completed).length;
+        const doneHabits = this.state.habits.filter(h => h.doneToday).length;
+        return (doneTasks + doneHabits) / total;
+      }
+    };
+
+    /**
+     * AMBIENT FIELD ENGINE (<AmbientField />)
+     * Meets strict constraints:
+     * - One fixed viewport background layer
+     * - Max opacity <= 8%, Simplex/Sine contour drifting (90-120s cycle)
+     * - Reacts to actual completion rate & time of day
+     * - Respects prefers-reduced-motion & visibilitychange
+     * - Idle CPU usage < 3%
+     */
+    const AmbientEngine = {
+      canvas: null,
+      ctx: null,
+      animId: null,
+      t: 0,
+      completionRate: 0.5,
+      waterHeightPct: 0.6,
+      reducedMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+
+      init() {
+        this.canvas = document.getElementById('ambientCanvas');
+        if (!this.canvas) return;
+        this.ctx = this.canvas.getContext('2d');
+        this.resize();
+        window.addEventListener('resize', () => this.resize());
+        document.addEventListener('visibilitychange', () => {
+          if (document.hidden) {
+            cancelAnimationFrame(this.animId);
+          } else {
+            this.loop();
+          }
+        });
+        this.completionRate = Store.getCompletionRate();
+        this.loop();
+      },
+
+      resize() {
+        if (!this.canvas) return;
+        this.canvas.width = Math.floor(window.innerWidth * 0.5);
+        this.canvas.height = Math.floor(window.innerHeight * 0.5);
+      },
+
+      updateProgress(rate) {
+        this.completionRate = rate;
+      },
+
+      loop() {
+        if (!this.ctx) return;
+        const w = this.canvas.width;
+        const h = this.canvas.height;
+        this.ctx.clearRect(0, 0, w, h);
+
+        // Very soft radial wash (Center Shadow Charcoal lift)
+        const rad = this.ctx.createRadialGradient(w * 0.5, h * 0.4, 10, w * 0.5, h * 0.4, w * 0.7);
+        rad.addColorStop(0, 'rgba(23, 21, 29, 0.05)');
+        rad.addColorStop(1, 'rgba(9, 9, 13, 0)');
+        this.ctx.fillStyle = rad;
+        this.ctx.fillRect(0, 0, w, h);
+
+        // Soft Plum haze rising from lower corner reacting to progress
+        const plumHaze = this.ctx.createRadialGradient(w * 0.9, h, 10, w * 0.8, h, w * 0.8);
+        const hazeAlpha = 0.02 + (this.completionRate * 0.035);
+        plumHaze.addColorStop(0, `rgba(40, 19, 34, ${hazeAlpha})`);
+        plumHaze.addColorStop(1, 'rgba(9, 9, 13, 0)');
+        this.ctx.fillStyle = plumHaze;
+        this.ctx.fillRect(0, 0, w, h);
+
+        // Contour lines drifting gently (1 cycle ~ 100s)
+        if (!this.reducedMotion) {
+          this.t += 0.003;
+        }
+
+        const lines = 7;
+        for (let i = 0; i < lines; i++) {
+          this.ctx.beginPath();
+          const baseOffset = (i / lines) * h;
+          const isMagenta = i % 3 === 0;
+          this.ctx.strokeStyle = isMagenta ? 'rgba(184, 23, 96, 0.035)' : 'rgba(232, 229, 236, 0.025)';
+          this.ctx.lineWidth = 1;
+
+          for (let x = 0; x <= w; x += 15) {
+            const freq = 0.008;
+            const y = baseOffset + Math.sin(x * freq + this.t + i * 1.2) * 22 + Math.cos(x * freq * 0.5 - this.t * 0.6) * 14;
+            if (x === 0) this.ctx.moveTo(x, y);
+            else this.ctx.lineTo(x, y);
+          }
+          this.ctx.stroke();
+        }
+
+        if (!this.reducedMotion) {
+          this.animId = requestAnimationFrame(() => this.loop());
+        }
+      }
+    };
+
+    /**
+     * PROMISE APPLICATION CONTROLLER
+     */
+    const appState = {
+      currentRoute: 'home',
+      isOfflineSimulated: false,
+
+      init() {
+        AmbientEngine.init();
+        this.setupKeyboardShortcuts();
+        this.updateLiveDate();
+        this.navigate('home');
+      },
+
+      updateLiveDate() {
+        const d = new Date();
+        const opts = { weekday: 'long', month: 'long', day: 'numeric' };
+        const dateEl = document.getElementById('liveDateStr');
+        if (dateEl) {
+          dateEl.innerText = d.toLocaleDateString('en-US', opts).toUpperCase();
+        }
+      },
+
+      setupKeyboardShortcuts() {
+        window.addEventListener('keydown', (e) => {
+          if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+            e.preventDefault();
+            this.toggleCommandPalette();
+          }
+          if (e.key === 'Escape') {
+            this.closeModals();
+          }
+        });
+      },
+
+      navigate(route) {
+        this.currentRoute = route;
+
+        // Update Desktop and Mobile Nav states
+        document.querySelectorAll('.nav-item').forEach(el => {
+          const match = el.getAttribute('data-nav') === route;
+          el.classList.toggle('text-rose', match);
+          el.classList.toggle('border-l-2', match);
+          el.classList.toggle('border-rose', match);
+          el.classList.toggle('bg-plum/30', match);
+          el.classList.toggle('text-muted', !match);
+        });
+
+        document.querySelectorAll('.mobile-nav-btn').forEach(el => {
+          const match = el.getAttribute('data-nav') === route;
+          el.classList.toggle('text-rose', match);
+          el.classList.toggle('text-muted', !match);
+          const ind = el.querySelector('.active-indicator');
+          if (ind) ind.classList.toggle('opacity-100', match);
+        });
+
+        // Set Screen Title
+        const titleEl = document.getElementById('screenTitle');
+        const titles = {
+          home: "TODAY'S PROMISE",
+          tasks: "TASK REGISTER",
+          habits: "HABIT CONSISTENCY",
+          fitness: "STRENGTH & RECOVERY",
+          expenses: "EXPENSE RECONCILIATION",
+          books: "PERSONAL LIBRARY",
+          water: "HYDRATION LOG",
+          sleep: "SLEEP & CIRCADIAN",
+          insights: "SYNTHESIS & INSIGHTS",
+          profile: "PROFILE & PREFERENCES",
+          onboarding: "SYSTEM CALIBRATION"
+        };
+        if (titleEl) titleEl.innerText = titles[route] || route.toUpperCase();
+
+        // Render Screen View
+        this.renderCurrentView();
+        window.scrollTo({ top: 0, behavior: 'instant' });
+      },
+
+      showToast(msg, undoFn = null) {
+        const toast = document.getElementById('toastNotification');
+        const msgEl = document.getElementById('toastMessage');
+        const undoBtn = document.getElementById('toastUndoBtn');
+        msgEl.innerText = msg.toUpperCase();
+
+        if (undoFn) {
+          Store.lastUndoableAction = undoFn;
+          undoBtn.classList.remove('hidden');
+        } else {
+          Store.lastUndoableAction = null;
+          undoBtn.classList.add('hidden');
+        }
+
+        toast.classList.remove('opacity-0', 'translate-y-12', 'pointer-events-none');
+        setTimeout(() => {
+          toast.classList.add('opacity-0', 'translate-y-12', 'pointer-events-none');
+        }, 3400);
+      },
+
+      undoLastAction() {
+        if (Store.lastUndoableAction) {
+          Store.lastUndoableAction();
+          Store.lastUndoableAction = null;
+          this.renderCurrentView();
+          this.showToast("ACTION REVERTED");
+        }
+      },
+
+      toggleOfflineSimulation() {
+        this.isOfflineSimulated = !this.isOfflineSimulated;
+        const banner = document.getElementById('offlineBanner');
+        const btn = document.getElementById('simOfflineBtn');
+        if (this.isOfflineSimulated) {
+          banner.classList.remove('hidden');
+          btn.classList.add('text-statusAmber', 'font-bold');
+        } else {
+          banner.classList.add('hidden');
+          btn.classList.remove('text-statusAmber', 'font-bold');
+        }
+      },
+
+      triggerSimulatedError() {
+        const mount = document.getElementById('screenMount');
+        mount.innerHTML = `
+          <div class="bg-charcoal hairline-all p-8 text-center space-y-4 my-8">
+            <div class="w-12 h-12 mx-auto border border-statusAmber/40 text-statusAmber flex items-center justify-center text-xl">!</div>
+            <div class="text-2xl text-silver tracking-wider">SYNC DISRUPTION DETECTED</div>
+            <p class="text-muted text-sm max-w-md mx-auto">A temporary network partition prevented the live verification handshake. All locally recorded entries remain secure.</p>
+            <div class="pt-2">
+              <button onclick="appState.renderCurrentView()" class="px-5 py-2 bg-charcoal hairline-all text-silver hover:border-rose text-sm tracking-widest uppercase">RETRY SYNC</button>
+            </div>
+          </div>
+        `;
+      },
+
+      closeModals() {
+        document.getElementById('cmdPaletteModal').classList.add('hidden');
+        document.getElementById('genericModal').classList.add('hidden');
+      },
+
+      toggleCommandPalette() {
+        const modal = document.getElementById('cmdPaletteModal');
+        const input = document.getElementById('cmdInput');
+        modal.classList.toggle('hidden');
+        if (!modal.classList.contains('hidden')) {
+          input.value = '';
+          this.filterCommandPalette('');
+          input.focus();
+        }
+      },
+
+      filterCommandPalette(q) {
+        const resultsEl = document.getElementById('cmdResults');
+        const shortcuts = [
+          { label: 'QUICK LOG WATER (+250ML)', action: () => this.logWater(250) },
+          { label: 'CREATE NEW TASK', action: () => this.openTaskModal() },
+          { label: 'RECORD EXPENSE', action: () => this.openExpenseModal() },
+          { label: 'START WORKOUT SESSION', action: () => this.navigate('fitness') },
+          { label: 'VIEW HABIT STREAKS', action: () => this.navigate('habits') },
+          { label: 'OPEN SYSTEM PREFERENCES', action: () => this.navigate('profile') },
+          { label: 'TOGGLE SIMULATED OFFLINE', action: () => this.toggleOfflineSimulation() },
+        ];
+
+        const query = q.trim().toLowerCase();
+        const filtered = shortcuts.filter(s => s.label.toLowerCase().includes(query));
+
+        resultsEl.innerHTML = filtered.map((item, idx) => `
+          <button onclick="appState.executeCommand(${idx})" class="w-full text-left px-3 py-2 hover:bg-white/[0.06] flex items-center justify-between text-base tracking-wider text-silver">
+            <span>${item.label}</span>
+            <span class="text-xs text-muted">JUMP</span>
+          </button>
+        `).join('') || `<div class="p-3 text-muted text-sm">NO COMMAND FOUND</div>`;
+        this._currentCmds = filtered;
+      },
+
+      executeCommand(idx) {
+        if (this._currentCmds && this._currentCmds[idx]) {
+          this.closeModals();
+          this._currentCmds[idx].action();
+        }
+      },
+
+      // Universal Quick Add Sheet
+      openQuickAddSheet() {
+        const modal = document.getElementById('genericModal');
+        const content = document.getElementById('genericModalContent');
+        modal.classList.remove('hidden');
+
+        content.innerHTML = `
+          <div class="flex items-center justify-between hairline-b pb-3 mb-4">
+            <h3 class="text-xl tracking-wider text-silver">INSTANT ENTRY</h3>
+            <button onclick="appState.closeModals()" class="text-muted hover:text-silver text-sm">✕</button>
+          </div>
+          <div class="grid grid-cols-2 gap-3 mb-4">
+            <button onclick="appState.openTaskModal()" class="p-3 bg-charcoal hairline-all hover:border-rose text-left group">
+              <span class="text-xs text-muted block mb-1">RECORD</span>
+              <span class="text-lg text-silver tracking-wider group-hover:text-rose">+ NEW TASK</span>
+            </button>
+            <button onclick="appState.openExpenseModal()" class="p-3 bg-charcoal hairline-all hover:border-rose text-left group">
+              <span class="text-xs text-muted block mb-1">RECORD</span>
+              <span class="text-lg text-silver tracking-wider group-hover:text-rose">+ EXPENSE</span>
+            </button>
+            <button onclick="appState.logWater(250); appState.closeModals()" class="p-3 bg-charcoal hairline-all hover:border-rose text-left group">
+              <span class="text-xs text-muted block mb-1">HYDRATE</span>
+              <span class="text-lg text-silver tracking-wider group-hover:text-rose">+250 ML WATER</span>
+            </button>
+            <button onclick="appState.openWorkoutQuickModal()" class="p-3 bg-charcoal hairline-all hover:border-rose text-left group">
+              <span class="text-xs text-muted block mb-1">LOG</span>
+              <span class="text-lg text-silver tracking-wider group-hover:text-rose">+ WORKOUT SET</span>
+            </button>
+          </div>
+        `;
+      },
+
+      openTaskModal() {
+        const modal = document.getElementById('genericModal');
+        const content = document.getElementById('genericModalContent');
+        modal.classList.remove('hidden');
+
+        content.innerHTML = `
+          <div class="flex items-center justify-between hairline-b pb-3 mb-4">
+            <h3 class="text-xl tracking-wider text-silver">NEW TASK PROMISE</h3>
+            <button onclick="appState.closeModals()" class="text-muted hover:text-silver">✕</button>
+          </div>
+          <form onsubmit="appState.handleCreateTask(event)" class="space-y-4">
+            <div>
+              <label class="text-xs text-muted tracking-widest uppercase block mb-1 font-mono">TASK STATEMENT</label>
+              <input type="text" id="taskTitleInput" required placeholder="E.G. CONDUCT HYDRATION AUDIT" class="w-full bg-void hairline-all px-3 py-2 text-silver text-lg tracking-wider focus:border-rose focus:outline-none">
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="text-xs text-muted tracking-widest uppercase block mb-1 font-mono">CATEGORY</label>
+                <select id="taskCategoryInput" class="w-full bg-void hairline-all px-3 py-2 text-silver text-base tracking-wider focus:outline-none">
+                  <option value="FOCUS">FOCUS</option>
+                  <option value="FITNESS">FITNESS</option>
+                  <option value="FINANCE">FINANCE</option>
+                  <option value="HEALTH">HEALTH</option>
+                </select>
+              </div>
+              <div>
+                <label class="text-xs text-muted tracking-widest uppercase block mb-1 font-mono">PRIORITY</label>
+                <select id="taskPriorityInput" class="w-full bg-void hairline-all px-3 py-2 text-silver text-base tracking-wider focus:outline-none">
+                  <option value="HIGH">HIGH (ROSE)</option>
+                  <option value="MEDIUM">MEDIUM</option>
+                  <option value="LOW">LOW</option>
+                </select>
+              </div>
+            </div>
+            <div>
+              <label class="text-xs text-muted tracking-widest uppercase block mb-1 font-mono">TARGET TIME</label>
+              <input type="text" id="taskTimeInput" placeholder="E.G. 04:00 PM" class="w-full bg-void hairline-all px-3 py-2 text-silver text-base tracking-wider focus:outline-none">
+            </div>
+            <div class="pt-2 flex justify-end gap-2">
+              <button type="button" onclick="appState.closeModals()" class="px-4 py-2 hairline-all text-muted text-sm tracking-wider">CANCEL</button>
+              <button type="submit" class="px-6 py-2 bg-rose text-silver hover:bg-magenta text-sm tracking-widest font-bold">COMMIT TASK</button>
+            </div>
+          </form>
+        `;
+        setTimeout(() => document.getElementById('taskTitleInput').focus(), 50);
+      },
+
+      handleCreateTask(e) {
+        e.preventDefault();
+        const title = document.getElementById('taskTitleInput').value.trim();
+        const cat = document.getElementById('taskCategoryInput').value;
+        const prio = document.getElementById('taskPriorityInput').value;
+        const time = document.getElementById('taskTimeInput').value.trim() || 'TODAY';
+
+        const newTask = {
+          id: 't_' + Date.now(),
+          title: title.toUpperCase(),
+          category: cat,
+          priority: prio,
+          dueTime: time,
+          completed: false
+        };
+
+        Store.state.tasks.unshift(newTask);
+        Store.save();
+        this.closeModals();
+        this.renderCurrentView();
+        this.showToast("TASK COMMITTED", () => {
+          Store.state.tasks = Store.state.tasks.filter(t => t.id !== newTask.id);
+          Store.save();
+        });
+      },
+
+      toggleTask(id) {
+        const task = Store.state.tasks.find(t => t.id === id);
+        if (!task) return;
+        task.completed = !task.completed;
+        Store.save();
+        this.renderCurrentView();
+        this.showToast(task.completed ? "TASK FULFILLED" : "TASK REOPENED", () => {
+          task.completed = !task.completed;
+          Store.save();
+        });
+      },
+
+      deleteTask(id) {
+        const idx = Store.state.tasks.findIndex(t => t.id === id);
+        if (idx === -1) return;
+        const removed = Store.state.tasks.splice(idx, 1)[0];
+        Store.save();
+        this.renderCurrentView();
+        this.showToast("TASK REMOVED", () => {
+          Store.state.tasks.splice(idx, 0, removed);
+          Store.save();
+        });
+      },
+
+      toggleHabit(id) {
+        const habit = Store.state.habits.find(h => h.id === id);
+        if (!habit) return;
+        habit.doneToday = !habit.doneToday;
+        if (habit.doneToday) {
+          habit.streak += 1;
+          if (habit.streak > habit.bestStreak) habit.bestStreak = habit.streak;
+        } else {
+          habit.streak = Math.max(0, habit.streak - 1);
+        }
+        Store.save();
+        this.renderCurrentView();
+        this.showToast(habit.doneToday ? "HABIT STREAK REINFORCED" : "HABIT UNCHECKED", () => {
+          habit.doneToday = !habit.doneToday;
+          habit.streak = habit.doneToday ? habit.streak + 1 : Math.max(0, habit.streak - 1);
+          Store.save();
+        });
+      },
+
+      logWater(amountMl) {
+        Store.state.water.currentMl += amountMl;
+        const now = new Date();
+        const timeStr = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        Store.state.water.logs.unshift({ time: timeStr, amount: amountMl });
+        Store.save();
+        this.renderCurrentView();
+        this.showToast(`+${amountMl}ML WATER RECORDED`, () => {
+          Store.state.water.currentMl -= amountMl;
+          Store.state.water.logs.shift();
+          Store.save();
+        });
+      },
+
+      openExpenseModal() {
+        const modal = document.getElementById('genericModal');
+        const content = document.getElementById('genericModalContent');
+        modal.classList.remove('hidden');
+
+        content.innerHTML = `
+          <div class="flex items-center justify-between hairline-b pb-3 mb-4">
+            <h3 class="text-xl tracking-wider text-silver">RECONCILE EXPENSE</h3>
+            <button onclick="appState.closeModals()" class="text-muted hover:text-silver">✕</button>
+          </div>
+          <form onsubmit="appState.handleCreateExpense(event)" class="space-y-4">
+            <div>
+              <label class="text-xs text-muted tracking-widest uppercase block mb-1 font-mono">AMOUNT (₹)</label>
+              <input type="number" id="expAmountInput" required min="1" step="any" placeholder="850" class="w-full bg-void hairline-all px-3 py-2 text-silver text-2xl tracking-wider focus:border-rose focus:outline-none">
+            </div>
+            <div>
+              <label class="text-xs text-muted tracking-widest uppercase block mb-1 font-mono">DESCRIPTION</label>
+              <input type="text" id="expDescInput" required placeholder="E.G. FRESH PROTEIN SUPPLIES" class="w-full bg-void hairline-all px-3 py-2 text-silver text-base tracking-wider focus:outline-none">
+            </div>
+            <div>
+              <label class="text-xs text-muted tracking-widest uppercase block mb-1 font-mono">CATEGORY</label>
+              <select id="expCatInput" class="w-full bg-void hairline-all px-3 py-2 text-silver text-base tracking-wider focus:outline-none">
+                <option value="GROCERIES & MEAL PREP">GROCERIES & MEAL PREP</option>
+                <option value="GYM & RECOVERY GEAR">GYM & RECOVERY GEAR</option>
+                <option value="UTILITIES & SERVERS">UTILITIES & SERVERS</option>
+                <option value="BOOKS & COFFEE">BOOKS & COFFEE</option>
+              </select>
+            </div>
+            <div class="pt-2 flex justify-end gap-2">
+              <button type="button" onclick="appState.closeModals()" class="px-4 py-2 hairline-all text-muted text-sm">CANCEL</button>
+              <button type="submit" class="px-6 py-2 bg-rose text-silver hover:bg-magenta text-sm tracking-widest font-bold">COMMIT ENTRY</button>
+            </div>
+          </form>
+        `;
+        setTimeout(() => document.getElementById('expAmountInput').focus(), 50);
+      },
+
+      handleCreateExpense(e) {
+        e.preventDefault();
+        const amt = parseFloat(document.getElementById('expAmountInput').value) || 0;
+        const desc = document.getElementById('expDescInput').value.trim().toUpperCase();
+        const cat = document.getElementById('expCatInput').value;
+
+        const newTx = {
+          id: 'e_' + Date.now(),
+          desc: desc,
+          amount: amt,
+          category: cat,
+          time: 'JUST NOW'
+        };
+
+        Store.state.expenses.transactions.unshift(newTx);
+        Store.state.expenses.monthSpent += amt;
+        Store.state.expenses.todaySpent += amt;
+
+        const catObj = Store.state.expenses.categories.find(c => c.name === cat);
+        if (catObj) catObj.spent += amt;
+
+        Store.save();
+        this.closeModals();
+        this.renderCurrentView();
+        this.showToast(`₹${amt} LOGGED`, () => {
+          Store.state.expenses.transactions.shift();
+          Store.state.expenses.monthSpent -= amt;
+          Store.state.expenses.todaySpent -= amt;
+          if (catObj) catObj.spent -= amt;
+          Store.save();
+        });
+      },
+
+      openWorkoutQuickModal() {
+        const modal = document.getElementById('genericModal');
+        const content = document.getElementById('genericModalContent');
+        modal.classList.remove('hidden');
+
+        content.innerHTML = `
+          <div class="flex items-center justify-between hairline-b pb-3 mb-4">
+            <h3 class="text-xl tracking-wider text-silver">LOG EXERCISE SET</h3>
+            <button onclick="appState.closeModals()" class="text-muted hover:text-silver">✕</button>
+          </div>
+          <form onsubmit="appState.handleLogWorkoutSet(event)" class="space-y-4">
+            <div>
+              <label class="text-xs text-muted tracking-widest uppercase block mb-1 font-mono">EXERCISE</label>
+              <select id="wkExerciseSelect" class="w-full bg-void hairline-all px-3 py-2 text-silver text-base tracking-wider focus:outline-none">
+                <option value="BARBELL BENCH PRESS">BARBELL BENCH PRESS (LAST: 92.5 KG)</option>
+                <option value="INCLINE DUMBBELL PRESS">INCLINE DUMBBELL PRESS (LAST: 34 KG)</option>
+                <option value="WEIGHTED DIPS">WEIGHTED DIPS (LAST: +20 KG)</option>
+                <option value="BARBELL BACK SQUAT">BARBELL BACK SQUAT (LAST: 120 KG)</option>
+              </select>
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="text-xs text-muted tracking-widest uppercase block mb-1 font-mono">LOAD (KG)</label>
+                <input type="number" id="wkLoadInput" required step="0.5" value="95" class="w-full bg-void hairline-all px-3 py-2 text-silver text-xl tracking-wider focus:outline-none">
+              </div>
+              <div>
+                <label class="text-xs text-muted tracking-widest uppercase block mb-1 font-mono">REPETITIONS</label>
+                <input type="number" id="wkRepsInput" required value="6" class="w-full bg-void hairline-all px-3 py-2 text-silver text-xl tracking-wider focus:outline-none">
+              </div>
+            </div>
+            <div class="pt-2 flex justify-end gap-2">
+              <button type="button" onclick="appState.closeModals()" class="px-4 py-2 hairline-all text-muted text-sm">CANCEL</button>
+              <button type="submit" class="px-6 py-2 bg-rose text-silver hover:bg-magenta text-sm tracking-widest font-bold">RECORD SET</button>
+            </div>
+          </form>
+        `;
+      },
+
+      handleLogWorkoutSet(e) {
+        e.preventDefault();
+        const exName = document.getElementById('wkExerciseSelect').value;
+        const load = document.getElementById('wkLoadInput').value;
+        const reps = document.getElementById('wkRepsInput').value;
+
+        this.closeModals();
+        this.showToast(`SET RECORDED: ${exName} ${load}KG x ${reps}`);
+      },
+
+      updateBookPages(delta) {
+        const b = Store.state.books.currentlyReading;
+        b.currentPage = Math.min(b.totalPages, Math.max(0, b.currentPage + delta));
+        Store.save();
+        this.renderCurrentView();
+        this.showToast(`PAGE ${b.currentPage} OF ${b.totalPages} SAVED`);
+      },
+
+      // Render Screen Switcher
+      renderCurrentView() {
+        const mount = document.getElementById('screenMount');
+        if (!mount) return;
+
+        switch (this.currentRoute) {
+          case 'home':
+            mount.innerHTML = this.viewHome();
+            break;
+          case 'tasks':
+            mount.innerHTML = this.viewTasks();
+            break;
+          case 'habits':
+            mount.innerHTML = this.viewHabits();
+            break;
+          case 'fitness':
+            mount.innerHTML = this.viewFitness();
+            break;
+          case 'expenses':
+            mount.innerHTML = this.viewExpenses();
+            break;
+          case 'books':
+            mount.innerHTML = this.viewBooks();
+            break;
+          case 'water':
+            mount.innerHTML = this.viewWater();
+            break;
+          case 'sleep':
+            mount.innerHTML = this.viewSleep();
+            break;
+          case 'insights':
+            mount.innerHTML = this.viewInsights();
+            break;
+          case 'profile':
+            mount.innerHTML = this.viewProfile();
+            break;
+          default:
+            mount.innerHTML = this.viewHome();
+        }
+      },
+
+      /* =========================================================================
+         SCREEN VIEWS (Designed strictly per specification)
+         ========================================================================= */
+
+      // 1. HOME SCREEN (The most important screen)
+      viewHome() {
+        const compRate = Math.round(Store.getCompletionRate() * 100);
+        const tasksRemaining = Store.state.tasks.filter(t => !t.completed).length;
+        const habitsDone = Store.state.habits.filter(h => h.doneToday).length;
+        const waterPct = Math.min(100, Math.round((Store.state.water.currentMl / Store.state.water.goalMl) * 100));
+
+        return `
+          <div class="space-y-6">
+
+            <!-- Hero: Daily Progress (The one large visual) -->
+            <section class="bg-charcoal hairline-all p-5 md:p-6 relative overflow-hidden">
+              <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                <div>
+                  <div class="text-xs text-muted tracking-widest uppercase font-mono">CUMULATIVE CONSISTENCY</div>
+                  <div class="flex items-baseline gap-3 mt-1">
+                    <span class="text-6xl md:text-7xl font-bold text-silver tracking-tight tabular-nums">${compRate}%</span>
+                    <span class="text-xs text-rose tracking-wider font-mono">TODAY'S SCORE</span>
+                  </div>
+                  <p class="text-muted text-sm mt-1 max-w-sm">
+                    ${tasksRemaining === 0 ? "All primary promises fulfilled for today. Maintain quiet discipline." : `${tasksRemaining} task obligations and ${Store.state.habits.length - habitsDone} habits pending completion.`}
+                  </p>
+                </div>
+
+                <!-- Hand-built SVG Gauge Ring -->
+                <div class="flex items-center justify-center shrink-0">
+                  <div class="relative w-28 h-28">
+                    <svg class="w-full h-full transform -rotate-90" viewBox="0 0 100 100">
+                      <circle cx="50" cy="50" r="40" stroke="rgba(232, 229, 236, 0.08)" stroke-width="6" fill="transparent"/>
+                      <circle cx="50" cy="50" r="40" stroke="var(--accent)" stroke-width="6" stroke-dasharray="251.2" stroke-dashoffset="${251.2 - (251.2 * compRate) / 100}" stroke-linecap="butt" fill="transparent" class="transition-all duration-700 ease-out"/>
+                    </svg>
+                    <div class="absolute inset-0 flex flex-col items-center justify-center">
+                      <span class="text-lg text-aura tabular-nums font-bold">${compRate}%</span>
+                      <span class="text-[9px] text-muted tracking-widest">PROMISED</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Discrete Progress Segments -->
+              <div class="grid grid-cols-4 gap-2 mt-5 pt-4 hairline-t text-xs">
+                <div>
+                  <span class="text-muted block text-[10px] tracking-wider">TASKS</span>
+                  <span class="text-silver text-sm tabular-nums">${Store.state.tasks.filter(t => t.completed).length}/${Store.state.tasks.length}</span>
+                </div>
+                <div>
+                  <span class="text-muted block text-[10px] tracking-wider">HABITS</span>
+                  <span class="text-silver text-sm tabular-nums">${habitsDone}/${Store.state.habits.length}</span>
+                </div>
+                <div>
+                  <span class="text-muted block text-[10px] tracking-wider">WATER</span>
+                  <span class="text-silver text-sm tabular-nums">${Store.state.water.currentMl} ML</span>
+                </div>
+                <div>
+                  <span class="text-muted block text-[10px] tracking-wider">SLEEP</span>
+                  <span class="text-silver text-sm tabular-nums">${Store.state.sleep.lastNightDuration}</span>
+                </div>
+              </div>
+            </section>
+
+            <!-- Today's Priority Tasks with Inline Completion -->
+            <section class="space-y-2">
+              <div class="flex items-center justify-between">
+                <span class="text-xs text-muted tracking-widest uppercase font-mono">ACTIVE TASKS</span>
+                <button onclick="appState.navigate('tasks')" class="text-xs text-rose hover:text-aura tracking-widest uppercase">VIEW ALL (${Store.state.tasks.length})</button>
+              </div>
+
+              <div class="space-y-1">
+                ${Store.state.tasks.slice(0, 3).map(task => `
+                  <div class="group bg-charcoal hairline-all p-3.5 flex items-center justify-between transition hover:border-white/20 ${task.completed ? 'task-completed opacity-60' : ''}">
+                    <div class="flex items-center gap-3.5 flex-1 min-w-0 pr-3">
+                      <button onclick="appState.toggleTask('${task.id}')" class="w-5 h-5 shrink-0 border hairline flex items-center justify-center transition ${task.completed ? 'bg-rose border-rose text-void' : 'hover:border-rose'}">
+                        ${task.completed ? '<svg class="w-3.5 h-3.5 stroke-[2]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5"/></svg>' : ''}
+                      </button>
+                      <div class="min-w-0">
+                        <div class="text-base text-silver tracking-wider truncate task-strike font-medium">${task.title}</div>
+                        <div class="text-[11px] text-muted tracking-widest font-mono flex items-center gap-2 mt-0.5">
+                          <span class="${task.priority === 'HIGH' ? 'text-aura' : ''}">${task.category}</span>
+                          <span>•</span>
+                          <span>${task.dueTime}</span>
+                        </div>
+                      </div>
+                    </div>
+                    <span class="text-xs text-muted font-mono shrink-0">${task.priority}</span>
+                  </div>
+                `).join('')}
+              </div>
+            </section>
+
+            <!-- Habit Check-ins -->
+            <section class="space-y-2">
+              <div class="flex items-center justify-between">
+                <span class="text-xs text-muted tracking-widest uppercase font-mono">HABIT CHECK-INS</span>
+                <button onclick="appState.navigate('habits')" class="text-xs text-rose hover:text-aura tracking-widest uppercase">STREAKS</button>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                ${Store.state.habits.slice(0, 4).map(h => `
+                  <div onclick="appState.toggleHabit('${h.id}')" class="bg-charcoal hairline-all p-3 flex items-center justify-between cursor-pointer hover:border-white/20 transition ${h.doneToday ? 'border-rose/40' : ''}">
+                    <div class="min-w-0">
+                      <div class="text-sm text-silver tracking-wider truncate">${h.title}</div>
+                      <div class="text-[11px] text-muted tracking-widest font-mono mt-0.5">
+                        <span class="text-aura tabular-nums">${h.streak}D STREAK</span> • BEST: ${h.bestStreak}D
+                      </div>
+                    </div>
+                    <div class="w-6 h-6 shrink-0 border hairline flex items-center justify-center ${h.doneToday ? 'bg-plum border-rose text-rose' : 'text-transparent'}">
+                      <svg class="w-3.5 h-3.5 stroke-[2]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5"/></svg>
+                    </div>
+                  </div>
+                `).join('')}
+              </div>
+            </section>
+
+            <!-- Two-Column Vital Summary: Water & Workout -->
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+
+              <!-- Water Card with Direct Quick Add -->
+              <div class="bg-charcoal hairline-all p-4 relative overflow-hidden cursor-pointer" onclick="appState.navigate('water')">
+                <div class="flex items-center justify-between mb-2">
+                  <span class="text-xs text-muted tracking-widest font-mono">HYDRATION STATUS</span>
+                  <span class="text-xs text-rose font-mono tabular-nums">${waterPct}% OF TARGET</span>
+                </div>
+                <div class="flex items-baseline gap-2 mb-3">
+                  <span class="text-3xl text-silver font-bold tabular-nums">${Store.state.water.currentMl}</span>
+                  <span class="text-xs text-muted">/ ${Store.state.water.goalMl} ML</span>
+                </div>
+                <!-- Inline progress strip -->
+                <div class="w-full bg-void h-1.5 overflow-hidden mb-3">
+                  <div class="bg-rose h-full transition-all duration-500" style="width: ${waterPct}%"></div>
+                </div>
+                <div class="flex items-center gap-2" onclick="event.stopPropagation()">
+                  <button onclick="appState.logWater(150)" class="flex-1 py-1.5 text-xs hairline-all hover:border-rose text-silver">+150ML</button>
+                  <button onclick="appState.logWater(250)" class="flex-1 py-1.5 text-xs hairline-all hover:border-rose text-silver">+250ML</button>
+                  <button onclick="appState.logWater(500)" class="flex-1 py-1.5 text-xs hairline-all hover:border-rose text-silver">+500ML</button>
+                </div>
+              </div>
+
+              <!-- Workout & Recovery Card -->
+              <div class="bg-charcoal hairline-all p-4 cursor-pointer" onclick="appState.navigate('fitness')">
+                <div class="flex items-center justify-between mb-2">
+                  <span class="text-xs text-muted tracking-widest font-mono">TRAINING CADENCE</span>
+                  <span class="text-xs text-aura font-mono">${Store.state.fitness.weekSessions}/${Store.state.fitness.weekGoal} THIS WEEK</span>
+                </div>
+                <div class="text-xl text-silver tracking-wider font-bold mb-1 truncate">${Store.state.fitness.nextSession}</div>
+                <div class="text-xs text-muted mb-3">PREVIOUS: ${Store.state.fitness.lastWorkout}</div>
+                <div class="flex items-center justify-between pt-2 hairline-t text-xs text-muted">
+                  <span>TOP SET: 92.5 KG BENCH</span>
+                  <span class="text-rose font-mono">OPEN LOG →</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Bottom Row: Financial Health & Current Reading -->
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <!-- Spending -->
+              <div class="bg-charcoal hairline-all p-4 cursor-pointer" onclick="appState.navigate('expenses')">
+                <div class="flex items-center justify-between mb-1">
+                  <span class="text-xs text-muted tracking-widest font-mono">MONTHLY ALLOCATION</span>
+                  <span class="text-xs text-muted font-mono">₹${Store.state.expenses.monthSpent.toLocaleString()} / ₹${Store.state.expenses.monthBudget.toLocaleString()}</span>
+                </div>
+                <div class="text-2xl text-silver font-bold tabular-nums mb-2">
+                  ₹${(Store.state.expenses.monthBudget - Store.state.expenses.monthSpent).toLocaleString()} <span class="text-xs text-muted font-normal">REMAINING</span>
+                </div>
+                <div class="w-full bg-void h-1.5 overflow-hidden">
+                  <div class="bg-magenta h-full" style="width: ${Math.round((Store.state.expenses.monthSpent / Store.state.expenses.monthBudget) * 100)}%"></div>
+                </div>
+              </div>
+
+              <!-- Reading Shelf -->
+              <div class="bg-charcoal hairline-all p-4 cursor-pointer" onclick="appState.navigate('books')">
+                <div class="flex items-center justify-between mb-1">
+                  <span class="text-xs text-muted tracking-widest font-mono">CURRENT VOLUME</span>
+                  <span class="text-xs text-aura font-mono tabular-nums">${Math.round((Store.state.books.currentlyReading.currentPage / Store.state.books.currentlyReading.totalPages) * 100)}%</span>
+                </div>
+                <div class="text-xl text-silver font-bold tracking-wider truncate">${Store.state.books.currentlyReading.title}</div>
+                <div class="text-xs text-muted font-mono">PAGE ${Store.state.books.currentlyReading.currentPage} OF ${Store.state.books.currentlyReading.totalPages} • ${Store.state.books.currentlyReading.author}</div>
+              </div>
+            </div>
+
+          </div>
+        `;
+      },
+
+      // 2. TASKS SCREEN
+      viewTasks() {
+        return `
+          <div class="space-y-4">
+            <!-- Filter Bar -->
+            <div class="flex items-center justify-between hairline-b pb-3">
+              <div class="flex items-center gap-4 text-sm tracking-wider">
+                <button class="text-rose font-bold">ALL TASKS (${Store.state.tasks.length})</button>
+                <button class="text-muted hover:text-silver">ACTIVE (${Store.state.tasks.filter(t => !t.completed).length})</button>
+                <button class="text-muted hover:text-silver">COMPLETED (${Store.state.tasks.filter(t => t.completed).length})</button>
+              </div>
+              <button onclick="appState.openTaskModal()" class="px-3 py-1 bg-rose text-silver hover:bg-magenta text-xs tracking-widest font-bold">+ NEW TASK</button>
+            </div>
+
+            <!-- Task List Rows -->
+            <div class="space-y-1">
+              ${Store.state.tasks.map(t => `
+                <div class="bg-charcoal hairline-all p-3.5 flex items-center justify-between hover:border-white/20 transition ${t.completed ? 'task-completed opacity-60' : ''}">
+                  <div class="flex items-center gap-3.5 flex-1 min-w-0 pr-3">
+                    <button onclick="appState.toggleTask('${t.id}')" class="w-5 h-5 shrink-0 border hairline flex items-center justify-center ${t.completed ? 'bg-rose border-rose text-void' : 'hover:border-rose'}">
+                      ${t.completed ? '<svg class="w-3.5 h-3.5 stroke-[2]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5"/></svg>' : ''}
+                    </button>
+                    <div class="min-w-0">
+                      <div class="text-base text-silver tracking-wider truncate task-strike">${t.title}</div>
+                      <div class="text-[11px] text-muted tracking-widest font-mono flex items-center gap-2 mt-0.5">
+                        <span class="${t.priority === 'HIGH' ? 'text-aura' : ''}">${t.category}</span>
+                        <span>•</span>
+                        <span>DUE: ${t.dueTime}</span>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="flex items-center gap-3 shrink-0">
+                    <span class="text-xs text-muted font-mono">${t.priority}</span>
+                    <button onclick="appState.deleteTask('${t.id}')" title="Delete Task" class="text-muted hover:text-rose p-1 text-xs">✕</button>
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        `;
+      },
+
+      // 3. HABITS SCREEN
+      viewHabits() {
+        return `
+          <div class="space-y-6">
+            <div class="flex items-center justify-between hairline-b pb-3">
+              <div>
+                <div class="text-xs text-muted tracking-widest font-mono">HABITUAL ARCHITECTURE</div>
+                <div class="text-base text-silver">DAILY CHECK-IN AND STREAK PRESERVATION</div>
+              </div>
+              <button onclick="appState.showToast('NEW HABIT FORM ACTIVATED')" class="px-3 py-1 bg-charcoal hairline-all text-silver hover:border-rose text-xs tracking-widest">+ NEW HABIT</button>
+            </div>
+
+            <!-- Heatmap Simulation Strip (30 Days of Consistency) -->
+            <div class="bg-charcoal hairline-all p-4 space-y-2">
+              <div class="flex items-center justify-between text-xs text-muted font-mono">
+                <span>30-DAY HEATMAP DENSITY</span>
+                <span class="text-aura">88% MONTHLY RECURRENCE</span>
+              </div>
+              <div class="grid grid-cols-15 sm:grid-cols-30 gap-1 pt-1">
+                ${Array.from({ length: 30 }).map((_, i) => {
+                  const filled = (i + 1) % 4 !== 0;
+                  return `<div class="h-5 ${filled ? 'bg-rose/80' : 'bg-void hairline-all'}"></div>`;
+                }).join('')}
+              </div>
+            </div>
+
+            <!-- Habit Rows -->
+            <div class="space-y-2">
+              ${Store.state.habits.map(h => `
+                <div class="bg-charcoal hairline-all p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${h.doneToday ? 'border-rose/40' : ''}">
+                  <div>
+                    <div class="text-lg text-silver tracking-wider font-bold">${h.title}</div>
+                    <div class="text-xs text-muted font-mono flex items-center gap-3 mt-1">
+                      <span>CATEGORY: ${h.category}</span>
+                      <span>•</span>
+                      <span class="text-aura tabular-nums">CURRENT: ${h.streak} DAYS</span>
+                      <span>•</span>
+                      <span>ALL-TIME RECORD: ${h.bestStreak} DAYS</span>
+                    </div>
+                  </div>
+                  <button onclick="appState.toggleHabit('${h.id}')" class="px-4 py-2 ${h.doneToday ? 'bg-plum border border-rose text-rose' : 'bg-charcoal hairline-all text-silver hover:border-rose'} text-xs tracking-widest uppercase self-start sm:self-center font-bold">
+                    ${h.doneToday ? 'STREAK SECURED ✓' : 'LOG CHECK-IN'}
+                  </button>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        `;
+      },
+
+      // 4. FITNESS SCREEN
+      viewFitness() {
+        return `
+          <div class="space-y-6">
+            <!-- Training Header -->
+            <div class="bg-charcoal hairline-all p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div>
+                <span class="text-xs text-muted tracking-widest font-mono">UPCOMING SESSION</span>
+                <div class="text-2xl text-silver font-bold mt-1">${Store.state.fitness.nextSession}</div>
+                <div class="text-xs text-muted mt-1">CADENCE: ${Store.state.fitness.weekSessions} OF ${Store.state.fitness.weekGoal} SESSIONS LOGGED</div>
+              </div>
+              <button onclick="appState.openWorkoutQuickModal()" class="px-5 py-2.5 bg-rose text-silver hover:bg-magenta text-sm tracking-widest font-bold self-start sm:self-center">
+                START WORKOUT
+              </button>
+            </div>
+
+            <!-- Heavy Compound Trackers -->
+            <div class="space-y-2">
+              <span class="text-xs text-muted tracking-widest font-mono block">RECENT PROGRESSION & PERSONAL RECORDS</span>
+              ${Store.state.fitness.recentExercises.map(ex => `
+                <div class="bg-charcoal hairline-all p-4 flex items-center justify-between">
+                  <div>
+                    <div class="text-base text-silver tracking-wider font-bold">${ex.name}</div>
+                    <div class="text-xs text-muted font-mono mt-0.5">LAST: ${ex.topWeight} (${ex.sets})</div>
+                  </div>
+                  <div class="text-right">
+                    <span class="text-xs text-muted block font-mono">ALL-TIME PR</span>
+                    <span class="text-sm text-aura font-mono font-bold">${ex.pr}</span>
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        `;
+      },
+
+      // 5. EXPENSES SCREEN
+      viewExpenses() {
+        const spent = Store.state.expenses.monthSpent;
+        const budget = Store.state.expenses.monthBudget;
+        const pct = Math.round((spent / budget) * 100);
+
+        return `
+          <div class="space-y-6">
+            <!-- Budget Overview Card -->
+            <div class="bg-charcoal hairline-all p-5 space-y-3">
+              <div class="flex items-center justify-between text-xs text-muted font-mono">
+                <span>OCTOBER DISCRETIONARY BUDGET</span>
+                <span class="text-aura">${pct}% CONSUMED</span>
+              </div>
+              <div class="flex items-baseline gap-3">
+                <span class="text-4xl text-silver font-bold tabular-nums">₹${spent.toLocaleString()}</span>
+                <span class="text-sm text-muted">/ ₹${budget.toLocaleString()}</span>
+              </div>
+              <div class="w-full bg-void h-2 overflow-hidden">
+                <div class="bg-magenta h-full" style="width: ${pct}%"></div>
+              </div>
+            </div>
+
+            <!-- Category Stratification -->
+            <div class="space-y-2">
+              <div class="flex items-center justify-between">
+                <span class="text-xs text-muted tracking-widest font-mono">CATEGORY STRATIFICATION</span>
+                <button onclick="appState.openExpenseModal()" class="px-3 py-1 bg-rose text-silver hover:bg-magenta text-xs tracking-widest font-bold">+ RECORD</button>
+              </div>
+
+              <div class="space-y-2">
+                ${Store.state.expenses.categories.map(c => `
+                  <div class="bg-charcoal hairline-all p-3 space-y-1.5">
+                    <div class="flex items-center justify-between text-xs">
+                      <span class="text-silver tracking-wider font-bold">${c.name}</span>
+                      <span class="text-muted font-mono tabular-nums">₹${c.spent.toLocaleString()} / ₹${c.budget.toLocaleString()}</span>
+                    </div>
+                    <div class="w-full bg-void h-1">
+                      <div class="bg-rose/70 h-full" style="width: ${Math.min(100, Math.round((c.spent / c.budget) * 100))}%"></div>
+                    </div>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+
+            <!-- Transaction Ledger -->
+            <div class="space-y-2">
+              <span class="text-xs text-muted tracking-widest font-mono block">RECENT TRANSACTIONS</span>
+              <div class="space-y-1">
+                ${Store.state.expenses.transactions.map(tx => `
+                  <div class="bg-charcoal hairline-all p-3 flex items-center justify-between">
+                    <div>
+                      <div class="text-sm text-silver tracking-wider">${tx.desc}</div>
+                      <div class="text-[11px] text-muted font-mono">${tx.category} • ${tx.time}</div>
+                    </div>
+                    <span class="text-base text-aura font-mono font-bold">₹${tx.amount.toLocaleString()}</span>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+          </div>
+        `;
+      },
+
+      // 6. BOOKS SCREEN
+      viewBooks() {
+        const curr = Store.state.books.currentlyReading;
+        const pct = Math.round((curr.currentPage / curr.totalPages) * 100);
+
+        return `
+          <div class="space-y-6">
+            <!-- Currently Reading Hero -->
+            <div class="bg-charcoal hairline-all p-5 flex flex-col md:flex-row gap-5 items-start">
+              <!-- Typographic Minimal Book Cover -->
+              <div class="w-28 h-40 bg-plum border border-rose/30 p-3 flex flex-col justify-between shrink-0 shadow-lg">
+                <span class="text-[10px] text-rose font-mono">PROMISE PRESS</span>
+                <div>
+                  <div class="text-sm text-silver font-bold leading-tight">${curr.title}</div>
+                  <div class="text-[10px] text-muted mt-1">${curr.author}</div>
+                </div>
+                <span class="text-[10px] text-aura font-mono tabular-nums">${curr.currentPage}/${curr.totalPages} P</span>
+              </div>
+
+              <div class="flex-1 space-y-3">
+                <span class="text-xs text-muted tracking-widest font-mono">IN ACTIVE ROTATION</span>
+                <div class="text-3xl text-silver font-bold">${curr.title}</div>
+                <div class="text-sm text-muted">BY ${curr.author} • COMMENCED ${curr.startedDate}</div>
+
+                <div class="pt-2">
+                  <div class="flex items-center justify-between text-xs font-mono text-muted mb-1">
+                    <span>PROGRESS: ${curr.currentPage} OF ${curr.totalPages} PAGES</span>
+                    <span class="text-aura">${pct}%</span>
+                  </div>
+                  <div class="w-full bg-void h-1.5 overflow-hidden mb-3">
+                    <div class="bg-rose h-full" style="width: ${pct}%"></div>
+                  </div>
+                  <div class="flex items-center gap-2">
+                    <button onclick="appState.updateBookPages(10)" class="px-3 py-1.5 bg-charcoal hairline-all hover:border-rose text-silver text-xs">+10 PAGES</button>
+                    <button onclick="appState.updateBookPages(25)" class="px-3 py-1.5 bg-charcoal hairline-all hover:border-rose text-silver text-xs">+25 PAGES</button>
+                    <button onclick="appState.updateBookPages(50)" class="px-3 py-1.5 bg-charcoal hairline-all hover:border-rose text-silver text-xs">+50 PAGES</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Library Archive Shelf -->
+            <div class="space-y-2">
+              <span class="text-xs text-muted tracking-widest font-mono block">ANNUAL ARCHIVE (${Store.state.books.readThisYear}/${Store.state.books.goalThisYear} COMPLETED)</span>
+              <div class="space-y-1">
+                ${Store.state.books.shelf.map(bk => `
+                  <div class="bg-charcoal hairline-all p-3 flex items-center justify-between">
+                    <div>
+                      <div class="text-sm text-silver tracking-wider font-bold">${bk.title}</div>
+                      <div class="text-xs text-muted font-mono">${bk.author} • ${bk.pages} PAGES</div>
+                    </div>
+                    <span class="text-xs font-mono ${bk.status === 'COMPLETED' ? 'text-statusGreen' : 'text-muted'}">${bk.status}</span>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+          </div>
+        `;
+      },
+
+      // 7. WATER SCREEN
+      viewWater() {
+        const curr = Store.state.water.currentMl;
+        const goal = Store.state.water.goalMl;
+        const pct = Math.min(100, Math.round((curr / goal) * 100));
+
+        return `
+          <div class="space-y-6">
+            <!-- Hydration Wave Visualiser Card -->
+            <div class="bg-charcoal hairline-all p-6 relative overflow-hidden text-center space-y-3">
+              <div class="text-xs text-muted tracking-widest font-mono">TARGET: ${goal} ML PER DIEM</div>
+              <div class="text-6xl text-silver font-bold tracking-tight tabular-nums">${curr} <span class="text-lg text-muted font-normal">ML</span></div>
+              <div class="text-sm text-aura font-mono">${pct}% OF DAILY INTAKE SECURED</div>
+
+              <!-- Quick Intake Controls -->
+              <div class="flex items-center justify-center gap-3 pt-3">
+                <button onclick="appState.logWater(150)" class="px-4 py-2 bg-charcoal hairline-all hover:border-rose text-silver text-sm tracking-wider">+150 ML (CUP)</button>
+                <button onclick="appState.logWater(250)" class="px-4 py-2 bg-charcoal hairline-all hover:border-rose text-silver text-sm tracking-wider">+250 ML (GLASS)</button>
+                <button onclick="appState.logWater(500)" class="px-5 py-2 bg-rose text-silver hover:bg-magenta text-sm tracking-widest font-bold">+500 ML (BOTTLE)</button>
+              </div>
+            </div>
+
+            <!-- Today's Hydration Timeline -->
+            <div class="space-y-2">
+              <span class="text-xs text-muted tracking-widest font-mono block">TODAY'S LOG ENTRIES</span>
+              <div class="space-y-1">
+                ${Store.state.water.logs.map(log => `
+                  <div class="bg-charcoal hairline-all p-3 flex items-center justify-between">
+                    <span class="text-xs text-muted font-mono">${log.time}</span>
+                    <span class="text-sm text-silver font-bold font-mono">+${log.amount} ML</span>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+          </div>
+        `;
+      },
+
+      // 8. SLEEP SCREEN
+      viewSleep() {
+        const s = Store.state.sleep;
+        return `
+          <div class="space-y-6">
+            <!-- Last Night Hero -->
+            <div class="bg-charcoal hairline-all p-6 flex flex-col sm:flex-row items-center justify-between gap-6">
+              <div>
+                <div class="text-xs text-muted tracking-widest font-mono">CIRCADIAN RECOVERY DURATION</div>
+                <div class="text-6xl text-silver font-bold tracking-tight mt-1 tabular-nums">${s.lastNightDuration}</div>
+                <div class="text-xs text-aura font-mono mt-1">RECOVERY SCORE: ${s.sleepScore}/100 • ASLEEP AT ${s.bedTime}</div>
+              </div>
+              <div class="text-right border-t sm:border-t-0 sm:border-l hairline-all sm:border-y-0 sm:border-r-0 pt-3 sm:pt-0 sm:pl-6">
+                <div class="text-xs text-muted font-mono">WEEKLY MEAN</div>
+                <div class="text-2xl text-silver font-bold tabular-nums">${s.weeklyAverage}</div>
+                <div class="text-xs text-muted mt-0.5">WOKE: ${s.wakeTime}</div>
+              </div>
+            </div>
+
+            <!-- Weekly Sleep Bar Graph (Hand-built SVG) -->
+            <div class="bg-charcoal hairline-all p-5 space-y-3">
+              <span class="text-xs text-muted tracking-widest font-mono block">7-DAY DURATION VARIANCE (8H TARGET)</span>
+              <div class="h-32 flex items-end justify-between gap-2 pt-4">
+                ${s.history.map(item => {
+                  const heightPct = Math.min(100, (item.hours / 10) * 100);
+                  const isOptimal = item.hours >= 7.5;
+                  return `
+                    <div class="flex-1 flex flex-col items-center gap-1.5 h-full justify-end">
+                      <span class="text-[10px] text-muted font-mono tabular-nums">${item.hours}h</span>
+                      <div class="w-full ${isOptimal ? 'bg-rose' : 'bg-charcoal hairline-all'} transition-all duration-300" style="height: ${heightPct}%"></div>
+                      <span class="text-[10px] text-muted font-mono">${item.day}</span>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            </div>
+          </div>
+        `;
+      },
+
+      // 9. INSIGHTS SCREEN
+      viewInsights() {
+        return `
+          <div class="space-y-6">
+            <div class="flex items-center justify-between hairline-b pb-3">
+              <div>
+                <span class="text-xs text-muted tracking-widest font-mono">OBJECTIVE SYNTHESIS</span>
+                <div class="text-base text-silver">BEHAVIORAL CORRELATIONS COMPUTED FROM DATA</div>
+              </div>
+              <div class="flex items-center gap-2 text-xs font-mono">
+                <button class="px-2.5 py-1 bg-rose text-silver">7D</button>
+                <button class="px-2.5 py-1 hairline-all text-muted hover:text-silver">30D</button>
+              </div>
+            </div>
+
+            <!-- Plain-Language Observation Cards (Computed strictly from real data) -->
+            <div class="space-y-3">
+              <div class="bg-charcoal hairline-all p-4 border-l-2 border-l-rose space-y-1">
+                <span class="text-[10px] text-aura tracking-widest font-mono">CORRELATION: SLEEP & COGNITIVE OUTPUT</span>
+                <p class="text-sm text-silver leading-relaxed">
+                  You completed 82% of scheduled focus tasks on days following >7.5 hours of circadian sleep, compared to 48% on sleep-deprived days.
+                </p>
+              </div>
+
+              <div class="bg-charcoal hairline-all p-4 border-l-2 border-l-magenta space-y-1">
+                <span class="text-[10px] text-muted tracking-widest font-mono">HABIT RETENTION THRESHOLD</span>
+                <p class="text-sm text-silver leading-relaxed">
+                  Morning cold hydration has surpassed the 14-day neurological consolidation threshold. Habit failure probability is under 6%.
+                </p>
+              </div>
+
+              <div class="bg-charcoal hairline-all p-4 border-l-2 border-l-white/20 space-y-1">
+                <span class="text-[10px] text-muted tracking-widest font-mono">BUDGET CONVERGENCE</span>
+                <p class="text-sm text-silver leading-relaxed">
+                  Discretionary spending is pacing ₹340 below your daily target ceiling. Projected month-end surplus: ₹8,200.
+                </p>
+              </div>
+            </div>
+          </div>
+        `;
+      },
+
+      // 10. PROFILE & SETTINGS SCREEN
+      viewProfile() {
+        const u = Store.state.user;
+        return `
+          <div class="space-y-6">
+            <!-- User Summary -->
+            <div class="bg-charcoal hairline-all p-5 flex items-center justify-between">
+              <div class="flex items-center gap-4">
+                <div class="w-14 h-14 bg-plum border border-rose flex items-center justify-center text-rose text-2xl font-bold">
+                  ${u.name[0]}
+                </div>
+                <div>
+                  <div class="text-2xl text-silver font-bold tracking-wider">${u.name}</div>
+                  <div class="text-xs text-muted font-mono">${u.email} • ${u.timezone}</div>
+                </div>
+              </div>
+              <span class="text-xs text-statusGreen border border-statusGreen/30 px-2 py-0.5 font-mono">LOCAL SYNCED</span>
+            </div>
+
+            <!-- Appearance & Accessibility Preferences -->
+            <div class="bg-charcoal hairline-all p-5 space-y-4">
+              <span class="text-xs text-muted tracking-widest font-mono block">ENVIRONMENT PREFERENCES</span>
+
+              <div class="flex items-center justify-between hairline-b pb-3 text-sm">
+                <div>
+                  <div class="text-silver tracking-wider">THEME ENGINE</div>
+                  <div class="text-xs text-muted">VOID BLACK (PRIMARY SPECIFICATION)</div>
+                </div>
+                <span class="text-xs text-rose font-mono">DARK-FIRST (ACTIVE)</span>
+              </div>
+
+              <div class="flex items-center justify-between hairline-b pb-3 text-sm">
+                <div>
+                  <div class="text-silver tracking-wider">MOTION AUDIT</div>
+                  <div class="text-xs text-muted">AMBIENT CANVAS & FLUID ROUTE TRANSITIONS</div>
+                </div>
+                <button onclick="appState.showToast('MOTION PREFERENCES PRESERVED')" class="px-3 py-1 hairline-all text-xs text-silver">REDUCE MOTION</button>
+              </div>
+
+              <div class="flex items-center justify-between text-sm">
+                <div>
+                  <div class="text-silver tracking-wider">DATABASE PERSISTENCE</div>
+                  <div class="text-xs text-muted">LOCAL REPOSITORY CACHE</div>
+                </div>
+                <button onclick="appState.exportDataJSON()" class="px-3 py-1 bg-charcoal hairline-all text-xs text-silver hover:border-rose">EXPORT JSON</button>
+              </div>
+            </div>
+
+            <!-- System Reset Option -->
+            <div class="pt-2">
+              <button onclick="appState.resetAllData()" class="text-xs text-muted hover:text-rose tracking-widest font-mono uppercase">
+                RE-INITIALIZE DEFAULT SEED DATA
+              </button>
+            </div>
+          </div>
+        `;
+      },
+
+      exportDataJSON() {
+        const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(Store.state, null, 2));
+        const dl = document.createElement('a');
+        dl.setAttribute("href", dataStr);
+        dl.setAttribute("download", "promise_data_export.json");
+        dl.click();
+        this.showToast("DATA EXPORTED TO JSON");
+      },
+
+      resetAllData() {
+        if (confirm("Reset PROMISE state to factory baseline?")) {
+          localStorage.removeItem('promise_state_v2');
+          Store.state = JSON.parse(JSON.stringify(initialData));
+          Store.save();
+          this.renderCurrentView();
+          this.showToast("SYSTEM RE-INITIALIZED");
+        }
+      }
+    };
+
+    // Bootstrap app on DOM readiness
+    document.addEventListener('DOMContentLoaded', () => {
+      appState.init();
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,11 @@
+node_modules
+.expo/
+dist/
+web-build/
+*.log
+.DS_Store
+.claude/worktrees/
+/android
+/ios
+*.apk
+/dist
