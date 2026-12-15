@@ -131,14 +131,21 @@ export default function InsightsScreen() {
     cards.push(
       f.sets.length === 0 && f.recentExercises.length === 0 && f.weekSessions === 0 ? (
         <EmptyState key="fitness" title="NO TRAINING LOGGED" hint="Log a set to see weekly sessions." action={{ label: 'OPEN FITNESS', onPress: () => router.push('/fitness') }} />
+      ) : f.weekGoal > 0 ? (
+        <Observation
+          key="fitness"
+          route="/fitness"
+          label="TRAINING"
+          text={`${f.weekSessions} OF ${f.weekGoal} SESSIONS THIS WEEK${f.weekSessions >= f.weekGoal ? ', GOAL MET' : `, ${f.weekGoal - f.weekSessions} TO GO`}.`}
+          progress={ratio(f.weekSessions, f.weekGoal)}
+        />
       ) : (
-      <Observation
-        key="fitness"
-        route="/fitness"
-        label="TRAINING"
-        text={`${f.weekSessions} OF ${f.weekGoal} SESSIONS THIS WEEK${f.weekSessions >= f.weekGoal ? ', GOAL MET' : `, ${f.weekGoal - f.weekSessions} TO GO`}.`}
-        progress={ratio(f.weekSessions, f.weekGoal)}
-      />
+        <Observation
+          key="fitness"
+          route="/fitness"
+          label="TRAINING"
+          text={`${f.weekSessions} SESSION${f.weekSessions === 1 ? '' : 'S'} THIS WEEK. SET A CUSTOM SPLIT TO TRACK A WEEKLY TARGET.`}
+        />
       ),
     );
   }

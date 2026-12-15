@@ -3,9 +3,9 @@
 PROMISE is an offline-first personal life-tracking application ("quiet personal operating system") built with **Expo**, **React Native**, and **TypeScript**, targeting **iOS**, **Android**, and **Web**. It tracks seven personal modules: **Tasks**, **Habits**, **Fitness**, **Expenses**, **Books**, **Water**, and **Sleep**.
 
 > [!IMPORTANT]
-> **Implementation Boundary Notice**
-> - **Implemented today:** 100% client-side Expo/React Native application backed by local `AsyncStorage` (`promise_state_v2`). There is **no backend server, no database, no REST/GraphQL API, no authentication, and no analytics**. The Android configuration (`app.json`) explicitly blocks `INTERNET` and storage permissions.
-> - **Proposed in this document:** Sections marked **Proposed** (Backend Architecture, Authentication & Authorization, Database Schema, and Production Readiness) are inferred directly from existing TypeScript data models, UI constraints, and store actions to guide future backend and database implementation **without breaking existing UI or store contracts**.
+> **Architecture & Deployment Status**
+> - **Implemented in repository:** Complete Expo + React Native TypeScript app integrated with **Supabase Auth**, **Supabase PostgreSQL** (15 tables + private `profile-avatars` Storage bucket + RLS policies + triggers + transactional RPCs in `supabase/migrations/`), chunked **Expo SecureStore** session persistence, offline-first `AsyncStorage` + queued cloud sync (`src/services/sync.service.ts`), first-time `promise_state_v2` local-to-cloud migration (`src/services/migration.service.ts`), and full Phase 2 enhancements (centered auth form, Water `+100 ml`, Habit editing/deletion/historical dates, Sleep alarm-style `TimePicker` & historical editing, Profile annual reading goal + gallery avatar upload + password-verified reset, and Fitness custom 7-day workout split builder + stepper set logger + real analytics charts).
+> - **Supabase migration note:** Ensure all SQL migrations in `supabase/migrations/` (through `20261214000001_phase2_features.sql`) are executed in your Supabase project SQL Editor (see [Section 11](#11-supabase-setup-build-run--verification)).
 
 ---
 
@@ -19,9 +19,9 @@ PROMISE is an offline-first personal life-tracking application ("quiet personal 
 6. [User Roles, Permissions & Authentication](#6-user-roles-permissions--authentication)
 7. [Environment Variables, External Services & Integrations](#7-environment-variables-external-services--integrations)
 8. [Project Folder Structure & Important Files](#8-project-folder-structure--important-files)
-9. [Database Requirements (Proposed)](#9-database-requirements-proposed)
-10. [Missing Implementations, Discrepancies & Pre-Production Checklist](#10-missing-implementations-discrepancies--pre-production-checklist)
-11. [Build, Run & Verification](#11-build-run--verification)
+9. [Database Architecture (Implemented Migrations)](#9-database-requirements-proposed)
+10. [Remaining Limitations & Pre-Production Notes](#10-missing-implementations-discrepancies--pre-production-checklist)
+11. [Supabase Setup, Build, Run & Verification](#11-supabase-setup-build-run--verification)
 
 ---
 
@@ -335,43 +335,34 @@ All types below are defined verbatim in `src/store.ts`.
 
 ## 6. User Roles, Permissions & Authentication
 
-### 6.1 Existing Implementation
-- **Authentication:** None. No sign-up, login, password, OAuth, session tokens, or user IDs exist.
-- **User Roles:** None. Single implicit local owner (`AppState.user`).
-- **Device Permissions (`app.json`):**
-  - `android.allowBackup: false`
-  - `android.blockedPermissions`:
-    - `android.permission.INTERNET`
-    - `android.permission.SYSTEM_ALERT_WINDOW`
-    - `android.permission.READ_EXTERNAL_STORAGE`
-    - `android.permission.WRITE_EXTERNAL_STORAGE`
-    - `android.permission.VIBRATE`
-
-### 6.2 Proposed Authentication & Authorization Requirements
-When transitioning PROMISE to a multi-user backend:
-1. **Authentication:** Email/password or passwordless/OAuth sign-in generating short-lived JWT access tokens + refresh tokens stored in OS secure storage (e.g., `expo-secure-store`, not plain `AsyncStorage`).
-2. **Roles & Ownership:** Single standard role (`USER`) initially. Every database record and API endpoint must enforce strict tenant/row-level ownership (`WHERE user_id = authenticated_user_id`).
-3. **Android Manifest Update:** Remove `android.permission.INTERNET` from `android.blockedPermissions` in `app.json` before shipping network-enabled builds.
-4. **Offline-to-Cloud Onboarding:** On first sign-in from an existing offline device, detect non-empty `promise_state_v2` in `AsyncStorage` and offer merge/upload into the authenticated user's account.
+### 6.1 Implemented Authentication & Session Security
+- **Provider:** Supabase Auth (`auth.users`) via `src/services/auth.service.ts` and `src/context/AuthContext.tsx`.
+- **Auth Flows (`app/(auth)/`):**
+  - Registration (`register.tsx`) with email verification support (`resendVerification`) and automatic `profiles` + `fitness_plans` + default `expense_categories` provisioning via the `on_auth_user_created` database trigger.
+  - Email/password sign-in (`login.tsx`) and logout (`profile.tsx` -> `signOut()`).
+  - Password recovery (`forgot-password.tsx` + `reset-password.tsx` handling `PASSWORD_RECOVERY` events and deep links).
+  - Protected route guard in `app/_layout.tsx` redirecting unauthenticated users to `/login`.
+  - Session restoration and expiration detection (`isSessionExpiredError`).
+- **Session Persistence (`src/lib/supabase.ts`):**
+  - Native iOS/Android: Chunked `expo-secure-store` adapter (1,800-byte chunks to stay below Android's 2,048-byte Keystore limit). Passwords and auth tokens are never stored in `AsyncStorage`.
+  - Web: `window.localStorage` (as `SecureStore` is unavailable on web).
+- **Row-Level Security (`supabase/migrations/20261213000002_rls_policies.sql`):**
+  - RLS enabled on all 13 tables using `auth.uid()`.
+  - Composite foreign keys (`(habit_id, user_id)`, `(exercise_id, user_id)`, `(category_id, user_id)`) plus `EXISTS` RLS checks prevent cross-user references.
+- **Android Permissions (`app.json`):** `android.permission.INTERNET` has been removed from `android.blockedPermissions` so Android can communicate with Supabase.
 
 ---
 
 ## 7. Environment Variables, External Services & Integrations
 
-### 7.1 Existing Implementation
-- **Environment Variables:** **None.** No `.env` files, no `process.env` reads, and no `expo-constants` `extra` configuration exist.
-- **External Services:** **None.** No third-party APIs, analytics SDKs, crash reporting, or push notification services are integrated.
+- **Environment Variables (`.env.example`):**
+  - `EXPO_PUBLIC_SUPABASE_URL` — Supabase project URL
+  - `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` — Supabase publishable/anon key (**never** expose `service_role` in the Expo client)
+- **Backend Services:** Supabase (Auth + PostgreSQL + PostgREST + RPCs).
 - **Platform/OS Integrations:**
-  - `@react-native-async-storage/async-storage`: Local JSON storage (`promise_state_v2`).
-  - `react-native` `Share.share`: Native share sheet for JSON data export (`ProfileScreen`).
-  - `react-native` `AppState`: Foreground resume detection to trigger daily rollover.
-  - `react-native` `AccessibilityInfo`: System reduced-motion detection (`AmbientField`, `TasksScreen`, `WaterScreen`).
-  - `expo-font`: Bundled TTF font loading (`assets/fonts/BebasNeue-Regular.ttf`).
-
-### 7.2 Proposed Environment Variables (For Future Backend & Release Builds)
-- **Client (Expo):** `EXPO_PUBLIC_API_URL`, `EXPO_PUBLIC_AUTH_CLIENT_ID` (if OAuth is used).
-- **Backend:** `DATABASE_URL`, `JWT_SECRET` / `AUTH_SECRET`, `JWT_EXPIRES_IN`, `CORS_ORIGIN`, `PORT`, `NODE_ENV`.
-- **Android Play Store Release:** Keystore credentials (`ANDROID_KEYSTORE_PATH`, `ANDROID_KEY_ALIAS`, store/key passwords) — currently the APK builds with the debug key.
+  - `@react-native-async-storage/async-storage`: Offline local state cache (`promise_state_v2_<userId>`), sync queue (`promise_sync_queue_v1`), and migration ledger (`promise_migration_status_v1`).
+  - `expo-secure-store`: Encrypted native session storage (`iOS` Keychain / `Android` Keystore).
+  - `react-native` `Share.share`, `AppState`, `AccessibilityInfo`, `expo-linking`, `expo-font`.
 
 ---
 
@@ -380,45 +371,56 @@ When transitioning PROMISE to a multi-user backend:
 ```text
 promise/
 ├── app/
-│   ├── _layout.tsx            # Root Stack, font loading, AsyncStorage hydration, AppState rollover, QuickLog & ToastHost
-│   ├── fitness.tsx            # Fitness module screen (/fitness)
-│   ├── expenses.tsx           # Expenses module screen (/expenses)
-│   ├── books.tsx              # Books module screen (/books)
-│   ├── water.tsx              # Water module screen (/water)
-│   ├── sleep.tsx              # Sleep module screen (/sleep)
-│   └── (tabs)/
-│       ├── _layout.tsx        # Bottom tab navigator (Home, Tasks, Habits, Insights, Profile) + user monogram icon
-│       ├── index.tsx          # Home dashboard (/)
-│       ├── tasks.tsx          # Task Register (/tasks)
-│       ├── habits.tsx         # Habit Consistency (/habits)
-│       ├── insights.tsx       # Synthesis & Insights (/insights)
-│       └── profile.tsx        # Profile, goals, active modules, export & reset (/profile)
+│   ├── _layout.tsx            # Root AuthProvider, protected route guard, QuickLog, MigrationSheet, ToastHost
+│   ├── (auth)/                # Centered auth routes: login.tsx, register.tsx, forgot-password.tsx, reset-password.tsx
+│   ├── (tabs)/                # Home (+100/+250/+500ml), Tasks, Habits (edit/delete/history), Insights, Profile (reading goal, avatar, password reset, sync)
+│   ├── workout-split.tsx      # Custom 7-day workout split configuration screen
+│   └── *.tsx                  # Module screens: fitness (split logger + analytics), expenses, books, water (+100ml), sleep (TimePicker + edit)
 ├── src/
-│   ├── store.ts               # All TypeScript interfaces, initialData, useStore/useUI hooks, AsyncStorage, rollover, actions
-│   ├── theme.ts               # Color palette, Bebas Neue typography scale, spacing, touch target (44pt), radius (0)
-│   └── components/
-│       ├── ui.tsx             # Core primitives: T, Screen, Card, Button, ProgressBar, Ring, Checkbox, Field, Sheet, etc.
-│       ├── QuickLog.tsx       # Global modal sheet for Task, Expense, Water (+250/+500ml), and Workout Set entry
-│       ├── ToastHost.tsx      # 4s floating confirmation toast with Undo action
-│       └── AmbientField.tsx   # Reanimated SVG background contour lines modulated by completionRate
-├── assets/
-│   ├── fonts/
-│   │   ├── BebasNeue-Regular.ttf
-│   │   └── OFL.txt
-│   ├── icon.png
-│   ├── splash-icon.png
-│   ├── favicon.png
-│   ├── android-icon-foreground.png
-│   ├── android-icon-background.png
-│   └── android-icon-monochrome.png
-├── docs/
-│   └── reference.html         # Original HTML/Tailwind prototype used as design reference
-├── app.json                   # Expo config (bundle IDs, dark UI, Android blockedPermissions, expo-router/expo-font plugins)
-├── DESIGN.md                  # Locked visual & interaction design rules
-├── metro.config.js            # Metro config (excludes .claude/worktrees/)
-├── package.json               # Dependencies and Expo/Gradle scripts
-├── tsconfig.json              # Strict TypeScript config with @/* -> ./src/*
-└── README.md                  # This document
+│   ├── context/AuthContext.tsx # Session bootstrap, auth state listener, foreground/online sync triggers
+│   ├── lib/
+│   │   ├── supabase.ts        # Supabase client + chunked SecureStore adapter + AppState auto-refresh
+│   │   ├── dates.ts           # Local calendar keys, Monday weekKey, habit streak math, sleep clock & formatters
+│   │   ├── errors.ts          # Centralized Auth/PostgREST/Network/SessionExpired error normalizers
+│   │   └── id.ts              # RFC 4122 v4 UUID generator & validator
+│   ├── services/
+│   │   ├── auth.service.ts    # Sign-up, sign-in, sign-out, verification, password recovery
+│   │   ├── profile.service.ts # Profile updates, Storage avatar upload/signed URL, password-verified reset, bootstrap
+│   │   ├── sync.service.ts    # Persistent offline FIFO queue, coalescing, retry & status tracking
+│   │   ├── migration.service.ts # First-time promise_state_v2 detection & atomic cloud migration
+│   │   └── *.service.ts       # Module services: tasks, habits, water, fitness (split + set edit), expenses, books, sleep (edit/delete)
+│   ├── types/
+│   │   ├── app.ts             # Shared frontend domain types
+│   │   └── database.ts        # Strictly typed Supabase Database schema & RPC signatures
+│   ├── components/
+│   │   ├── MigrationSheet.tsx # Interactive local-to-cloud import/skip sheet on first sign-in
+│   │   ├── TimePicker.tsx     # Scrollable alarm-style hour/minute/AM-PM picker
+│   │   ├── HabitEditor.tsx    # Create/edit habit modal sheet
+│   │   ├── HabitHistoryEditor.tsx # 42-day scrollable habit historical completion editor
+│   │   ├── ProfileImagePicker.tsx # Gallery picker, preview, upload & remove for `profile-avatars`
+│   │   ├── WorkoutSplitBuilder.tsx # 7-day split configuration & weekly overview
+│   │   ├── WorkoutDayEditor.tsx    # Per-day workout name, rest toggle & exercise list
+│   │   ├── ExerciseEditor.tsx      # Exercise name, target sets & target reps editor
+│   │   ├── WorkoutSetLogger.tsx    # Stepper-based completed set logger & editor against split targets
+│   │   ├── FitnessProgressCharts.tsx # Date-filtered workout frequency, exercise sets, weight & rep charts
+│   │   └── ...                # ui.tsx, QuickLog.tsx, ToastHost.tsx, AmbientField.tsx
+│   ├── store.ts               # Offline-first external store, optimistic mutations, undo compensation, rollover
+│   └── theme.ts               # Locked PROMISE design tokens
+├── supabase/
+│   ├── migrations/
+│   │   ├── 20261213000001_initial_schema.sql      # 13 PostgreSQL tables, constraints, composite FKs, indexes
+│   │   ├── 20261213000002_rls_policies.sql        # RLS policies across all 13 tables
+│   │   ├── 20261213000003_triggers_and_rpcs.sql   # updated_at, handle_new_user, atomic RPCs & migration RPC
+│   │   ├── 20261213000004_fixes.sql               # rpc_toggle_habit constraint fix & category seed guard
+│   │   ├── 20261213000005_import_once.sql         # Single-run local migration lock (`local_migrated_at`)
+│   │   └── 20261214000001_phase2_features.sql     # Phase 2: `profile-avatars` bucket/RLS, workout split tables/RPC, set edit RPC, historical habit RPC, full reset RPC
+│   └── tests/
+│       └── rls_two_user_test.sql                  # Rolled-back two-user RLS isolation & RPC test script
+├── tests/
+│   └── run-backend-tests.cjs  # Automated Node test suite (npm test)
+├── .env.example               # Required EXPO_PUBLIC_SUPABASE_* template
+├── app.json                   # Expo config (expo-secure-store & expo-image-picker plugins, INTERNET unblocked)
+└── package.json               # Dependencies and scripts (typecheck, test, start, build:apk)
 ```
 
 ---
@@ -607,25 +609,46 @@ The following gaps and behaviors were observed directly in the source code and c
 
 ---
 
-## 11. Build, Run & Verification
+## 11. Supabase Setup, Build, Run & Verification
 
 ### Requirements
 - Node.js 20 or newer
+- A Supabase project (PostgreSQL + Auth enabled)
 - For Android APK builds: Android Studio (Android SDK + Java)
 
-### Run Locally
+### 1. Provision Supabase Database & Auth
+1. Create a new Supabase project in the Supabase Dashboard.
+2. Open the **SQL Editor** (or use `supabase db push` with Supabase CLI) and execute all migrations in chronological order:
+   1. `supabase/migrations/20261213000001_initial_schema.sql`
+   2. `supabase/migrations/20261213000002_rls_policies.sql`
+   3. `supabase/migrations/20261213000003_triggers_and_rpcs.sql`
+   4. `supabase/migrations/20261213000004_fixes.sql`
+   5. `supabase/migrations/20261213000005_import_once.sql`
+   6. `supabase/migrations/20261214000001_phase2_features.sql`
+3. Verify RLS isolation between two test users by running `supabase/tests/rls_two_user_test.sql` in the SQL Editor (runs inside a rolled-back transaction).
+4. In **Authentication -> URL Configuration**, add your redirect URLs:
+   - Native deep links: `promise://login`, `promise://reset-password`
+   - Web local dev: `http://localhost:8081/login`, `http://localhost:8081/reset-password`
+5. Copy `.env.example` to `.env` and fill in your project credentials:
+   ```bash
+   EXPO_PUBLIC_SUPABASE_URL=https://your-project-ref.supabase.co
+   EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_your_key_here
+   ```
+
+### 2. Run Locally
 ```bash
 npm ci
 npm run web       # run in browser via Metro (react-native-web)
 npm start         # start Expo dev server (scan QR code with Expo Go)
 ```
 
-### Typecheck
+### 3. Verify TypeScript & Tests
 ```bash
 npm run typecheck # runs tsc --noEmit
+npm test          # runs tests/run-backend-tests.cjs (unit, sync queue, SecureStore, store & rollover tests)
 ```
 
-### Build Android APK
+### 4. Build Android APK
 ```bash
 npm ci
 export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"

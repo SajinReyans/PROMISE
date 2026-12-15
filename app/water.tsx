@@ -6,7 +6,7 @@ import { Card, EmptyState, Screen, SectionHeader, T } from '../src/components/ui
 import { actions, useStore } from '../src/store';
 import { colors, hit, space } from '../src/theme';
 
-const AMOUNTS = [250, 500, 750];
+const AMOUNTS = [100, 250, 500, 750];
 
 export default function WaterScreen() {
   const s = useStore();

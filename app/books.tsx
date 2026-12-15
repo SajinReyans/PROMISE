@@ -12,6 +12,8 @@ export default function BooksScreen() {
   const pct = curr && curr.totalPages > 0 ? Math.round((curr.currentPage / curr.totalPages) * 100) : 0;
 
   const [mode, setMode] = useState<'shelf' | 'start' | null>(null);
+  const [goalOpen, setGoalOpen] = useState(false);
+  const [goalDraft, setGoalDraft] = useState(String(goalThisYear));
   const open = mode !== null;
   const setOpen = (v: boolean) => setMode(v ? 'shelf' : null);
   const [title, setTitle] = useState('');
@@ -93,7 +95,17 @@ export default function BooksScreen() {
       )}
 
       <Card style={{ gap: space.sm }}>
-        <T v="micro" color={colors.muted}>YEARLY GOAL</T>
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+          <T v="micro" color={colors.muted}>YEARLY GOAL</T>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Edit yearly reading goal"
+            onPress={() => { setGoalDraft(String(goalThisYear)); setGoalOpen(true); }}
+            style={({ pressed }) => [pressed && { opacity: 0.6 }]}
+          >
+            <T v="micro" color={colors.rose}>EDIT GOAL</T>
+          </Pressable>
+        </View>
         <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: space.sm }}>
           <T v="hero">{readThisYear}</T>
           <T v="title" color={colors.muted}>/ {goalThisYear} BOOKS COMPLETED</T>
@@ -136,6 +148,28 @@ export default function BooksScreen() {
         <Field label="AUTHOR" value={author} onChangeText={setAuthor} autoCapitalize="characters" placeholder="AUTHOR NAME" />
         <Field label="PAGES" value={pages} onChangeText={(t) => setPages(t.replace(/[^0-9]/g, ''))} keyboardType="number-pad" placeholder="320" />
         <Button label={mode === 'start' ? 'START READING' : 'ADD TO SHELF'} onPress={submit} disabled={!valid} />
+      </Sheet>
+
+      <Sheet visible={goalOpen} onClose={() => setGoalOpen(false)} title="YEARLY READING GOAL">
+        <Field
+          label="BOOKS PER YEAR"
+          value={goalDraft}
+          onChangeText={(t) => setGoalDraft(t.replace(/[^0-9]/g, ''))}
+          keyboardType="number-pad"
+          placeholder="12"
+          autoFocus
+        />
+        <Button
+          label="SAVE GOAL"
+          onPress={() => {
+            const n = Number.parseInt(goalDraft, 10);
+            if (Number.isFinite(n) && n >= 1) {
+              actions.setBooksGoal(n);
+              setGoalOpen(false);
+            }
+          }}
+          disabled={!goalDraft.trim() || Number.parseInt(goalDraft, 10) < 1}
+        />
       </Sheet>
     </Screen>
   );

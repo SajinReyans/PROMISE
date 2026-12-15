@@ -157,6 +157,14 @@ export function QuickLog() {
           <Tile kicker="RECORD" label="+ EXPENSE" onPress={() => actions.setQuickLogMode('expense')} />
           <Tile
             kicker="HYDRATE"
+            label="WATER +100ML"
+            onPress={() => {
+              actions.logWater(100);
+              actions.closeQuickLog();
+            }}
+          />
+          <Tile
+            kicker="HYDRATE"
             label="WATER +250ML"
             onPress={() => {
               actions.logWater(250);

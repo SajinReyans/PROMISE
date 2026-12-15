@@ -9,3 +9,7 @@ web-build/
 /ios
 *.apk
 /dist
+.env
+.env.local
+.env.*.local
+.tmp-test/

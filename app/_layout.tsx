@@ -1,25 +1,48 @@
 import { useFonts } from 'expo-font';
-import { Stack } from 'expo-router';
+import { Stack, useRouter, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
-import { AppState, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
+import { MigrationSheet } from '../src/components/MigrationSheet';
 import { QuickLog } from '../src/components/QuickLog';
 import { ToastHost } from '../src/components/ToastHost';
-import { actions, hydrate, useUI } from '../src/store';
+import { AuthProvider, useAuth } from '../src/context/AuthContext';
+import { useUI } from '../src/store';
 import { colors } from '../src/theme';
 
-export default function RootLayout() {
+function RootNavigator() {
   const [fontsLoaded] = useFonts({ BebasNeue: require('../assets/fonts/BebasNeue-Regular.ttf') });
+  const auth = useAuth();
   const ui = useUI();
+  const segments = useSegments();
+  const router = useRouter();
+
+  const ready = fontsLoaded && !auth.loading && ui.hydrated;
 
   useEffect(() => {
-    hydrate();
-    // A new day while the app sat in the background resets the daily counters.
-    const sub = AppState.addEventListener('change', (st) => st === 'active' && actions.rollover());
-    return () => sub.remove();
-  }, []);
+    if (!ready) return;
+    const segs = segments as string[];
+    const inAuthGroup = segs[0] === '(auth)';
+    const onResetScreen = inAuthGroup && segs[1] === 'reset-password';
 
-  const ready = fontsLoaded && ui.hydrated;
+    if (!auth.session) {
+      if (!inAuthGroup) {
+        router.replace('/login');
+      }
+      return;
+    }
+
+    if (auth.passwordRecovery) {
+      if (!onResetScreen) {
+        router.replace('/reset-password');
+      }
+      return;
+    }
+
+    if (inAuthGroup) {
+      router.replace('/');
+    }
+  }, [ready, auth.session, auth.passwordRecovery, segments, router]);
 
   // The navigator stays mounted while loading so expo-router keeps the initial URL.
   return (
@@ -28,7 +51,12 @@ export default function RootLayout() {
       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.void } }} />
       {ready ? (
         <>
-          <QuickLog />
+          {auth.session ? (
+            <>
+              <QuickLog />
+              <MigrationSheet />
+            </>
+          ) : null}
           <ToastHost />
         </>
       ) : (
@@ -39,5 +67,13 @@ export default function RootLayout() {
         </View>
       )}
     </View>
+  );
+}
+
+export default function RootLayout() {
+  return (
+    <AuthProvider>
+      <RootNavigator />
+    </AuthProvider>
   );
 }

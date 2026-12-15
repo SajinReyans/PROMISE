@@ -1,15 +1,26 @@
+import { Ionicons } from '@expo/vector-icons';
+import { router } from 'expo-router';
 import { useState } from 'react';
-import { View } from 'react-native';
-import { Button, Card, EmptyState, Field, ProgressBar, Sheet, Screen, SectionHeader, Stat, T } from '../src/components/ui';
+import { Pressable, View } from 'react-native';
+import { FitnessProgressCharts } from '../src/components/FitnessProgressCharts';
+import { Button, Card, EmptyState, Field, ProgressBar, Screen, SectionHeader, Sheet, Stat, T } from '../src/components/ui';
+import { WorkoutSetLogger } from '../src/components/WorkoutSetLogger';
+import { mondayDayIndex } from '../src/lib/dates';
+import { createDefaultSplit } from '../src/services/fitness.service';
 import { actions, useStore } from '../src/store';
-import { colors, space } from '../src/theme';
+import { colors, hit, space } from '../src/theme';
 
 export default function FitnessScreen() {
   const s = useStore();
   const f = s.fitness;
+  const split = f.split && f.split.length === 7 ? f.split : createDefaultSplit();
+  const allSets = f.allSets ?? f.sets;
+  const todaySplit = split.find((d) => d.dayOfWeek === mondayDayIndex());
+
   const progress = f.weekGoal > 0 ? Math.min(1, f.weekSessions / f.weekGoal) : 0;
   const [planOpen, setPlanOpen] = useState(false);
   const [plan, setPlan] = useState('');
+
   const savePlan = () => {
     if (!plan.trim()) return;
     actions.setNextSession(plan);
@@ -21,13 +32,17 @@ export default function FitnessScreen() {
   };
   const logSet = () => actions.openQuickLog('set');
 
+  const headlineSession =
+    f.nextSession ||
+    (todaySplit?.isRestDay ? 'REST DAY (SPLIT)' : todaySplit?.workoutName ? `${todaySplit.workoutName} (TODAY)` : '');
+
   return (
     <Screen title="STRENGTH & RECOVERY" back>
       <Card style={{ gap: space.lg }}>
         <T v="micro" color={colors.muted}>UPCOMING SESSION</T>
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.md }}>
           <View style={{ flex: 1 }}>
-            <T v="h1" color={f.nextSession ? colors.silver : colors.muted}>{f.nextSession || 'NO SESSION PLANNED'}</T>
+            <T v="h1" color={headlineSession ? colors.silver : colors.muted}>{headlineSession || 'NO SESSION PLANNED'}</T>
           </View>
           <Button label={f.nextSession ? 'EDIT' : 'PLAN'} variant="secondary" small onPress={openPlan} />
         </View>
@@ -38,8 +53,31 @@ export default function FitnessScreen() {
           </View>
         </View>
         <ProgressBar value={progress} />
-        <Button label="LOG SET" onPress={logSet} />
+        <View style={{ flexDirection: 'row', gap: space.sm }}>
+          <View style={{ flex: 1 }}>
+            <Button label="LOG SET" onPress={logSet} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Button label="SET CUSTOM SPLIT" variant="secondary" onPress={() => router.push('/workout-split')} />
+          </View>
+        </View>
       </Card>
+
+      <View>
+        <SectionHeader
+          label="CUSTOM WORKOUT SPLIT & LOGGER"
+          action={{ label: 'SET CUSTOM SPLIT', onPress: () => router.push('/workout-split') }}
+        />
+        <WorkoutSetLogger
+          split={split}
+          todaySets={f.sets}
+          allSets={allSets}
+          onOpenSplitBuilder={() => router.push('/workout-split')}
+          onAddSet={(input) => actions.logSet(input)}
+          onUpdateSet={(id, input) => actions.updateSet(id, input)}
+          onDeleteSet={(id) => actions.deleteSet(id)}
+        />
+      </View>
 
       <View>
         <SectionHeader label="RECENT PROGRESSION & PERSONAL RECORDS" />
@@ -76,11 +114,25 @@ export default function FitnessScreen() {
                   <T v="caption" color={colors.muted}>{st.time}</T>
                 </View>
                 <T v="title" color={colors.aura}>{`${st.loadKg} KG x ${st.reps}`}</T>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Delete set ${st.exercise}`}
+                  onPress={() => actions.deleteSet(st.id)}
+                  style={({ pressed }) => [{ width: hit, height: hit, alignItems: 'center', justifyContent: 'center', marginRight: -space.sm }, pressed && { opacity: 0.6 }]}
+                >
+                  <Ionicons name="trash-outline" size={18} color={colors.muted} />
+                </Pressable>
               </Card>
             ))
           )}
         </View>
       </View>
+
+      <View>
+        <SectionHeader label="FITNESS ANALYTICS & GRAPHS" />
+        <FitnessProgressCharts allSets={allSets} weekGoal={f.weekGoal} />
+      </View>
+
       <Sheet visible={planOpen} onClose={() => setPlanOpen(false)} title="PLAN SESSION">
         <Field label="NEXT SESSION" value={plan} onChangeText={setPlan} placeholder="E.G. UPPER BODY PUSH" autoCapitalize="characters" returnKeyType="done" onSubmitEditing={savePlan} autoFocus />
         <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: space.sm }}>

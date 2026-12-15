@@ -1,8 +1,11 @@
 import { Ionicons } from '@expo/vector-icons';
 import React, { useState } from 'react';
-import { Alert, Pressable, Switch, View, Platform } from 'react-native';
+import { Image, Platform, Pressable, Switch, View } from 'react-native';
+import { ProfileImagePicker } from '../../src/components/ProfileImagePicker';
 import { Button, Card, Divider, Field, Screen, SectionHeader, Sheet, T } from '../../src/components/ui';
-import { actions, formatNumber, ModuleKey, useStore } from '../../src/store';
+import { useAuth } from '../../src/context/AuthContext';
+import { normalizeAuthError } from '../../src/lib/errors';
+import { actions, formatNumber, ModuleKey, useStore, useUI } from '../../src/store';
 import { colors, hit, space } from '../../src/theme';
 
 const MODULES: { key: ModuleKey; label: string }[] = [
@@ -74,9 +77,36 @@ function Stepper({ value, unit, onDec, onInc, decLabel, incLabel, decDisabled, i
 
 export default function ProfileScreen() {
   const s = useStore();
+  const ui = useUI();
+  const { signOut } = useAuth();
   const u = s.user;
+
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(u.name);
+  const [avatarOpen, setAvatarOpen] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
+
+  // Annual reading goal editor sheet
+  const [goalOpen, setGoalOpen] = useState(false);
+  const [goalDraft, setGoalDraft] = useState(String(s.books.goalThisYear));
+
+  // Complete Reset Flow (Step 1: confirm warning -> Step 2: password re-auth)
+  const [resetStep, setResetStep] = useState<null | 'confirm' | 'password'>(null);
+  const [resetPassword, setResetPassword] = useState('');
+  const [resetBusy, setResetBusy] = useState(false);
+  const [resetError, setResetError] = useState<string | null>(null);
+  const [resetResult, setResetResult] = useState<string | null>(null);
+
+  const syncLabel =
+    ui.sync.status === 'syncing'
+      ? 'SYNCING...'
+      : ui.sync.status === 'offline'
+        ? `OFFLINE (${ui.sync.pendingCount} PENDING)`
+        : ui.sync.status === 'error'
+          ? `SYNC ISSUE (${ui.sync.pendingCount} PENDING)`
+          : ui.sync.pendingCount > 0
+            ? `${ui.sync.pendingCount} PENDING`
+            : 'SYNCED';
 
   const saveName = () => {
     const next = name.trim();
@@ -85,32 +115,97 @@ export default function ProfileScreen() {
     setEditing(false);
   };
 
-  const confirmReset = () =>
-    Alert.alert('RESET ALL DATA', 'This replaces everything with the starting data. It cannot be undone.', [
-      { text: 'CANCEL', style: 'cancel' },
-      { text: 'RESET ALL DATA', style: 'destructive', onPress: () => actions.resetAll() },
-    ]);
+  const saveBooksGoal = () => {
+    const n = Number.parseInt(goalDraft, 10);
+    if (!Number.isFinite(n) || n < 1) return;
+    actions.setBooksGoal(n);
+    setGoalOpen(false);
+  };
+
+  const openResetFlow = () => {
+    setResetError(null);
+    setResetPassword('');
+    setResetStep('confirm');
+  };
+
+  const executeReset = async () => {
+    if (!resetPassword) {
+      setResetError('ENTER YOUR PASSWORD TO CONFIRM.');
+      return;
+    }
+    setResetBusy(true);
+    setResetError(null);
+    try {
+      await actions.resetAllWithPassword(resetPassword);
+      setResetStep(null);
+      setResetPassword('');
+      setResetResult('ALL PROMISE DATA HAS BEEN RESET TO DEFAULTS.');
+    } catch (err) {
+      setResetError(normalizeAuthError(err).message);
+    } finally {
+      setResetBusy(false);
+    }
+  };
 
   return (
     <Screen title="PROFILE & PREFERENCES">
       <Card style={{ flexDirection: 'row', alignItems: 'center', gap: space.lg }}>
-        <View style={{ width: 56, height: 56, backgroundColor: colors.plum, borderWidth: 1, borderColor: colors.rose, alignItems: 'center', justifyContent: 'center' }}>
-          {u.name.trim() ? <T v="h1" color={colors.rose}>{u.name.trim()[0].toUpperCase()}</T> : <Ionicons name="person-outline" size={26} color={colors.rose} />}
-        </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Change profile picture"
+          onPress={() => setAvatarOpen(true)}
+          style={({ pressed }) => [
+            {
+              width: 60,
+              height: 60,
+              backgroundColor: colors.plum,
+              borderWidth: 1,
+              borderColor: colors.rose,
+              alignItems: 'center',
+              justifyContent: 'center',
+              overflow: 'hidden',
+            },
+            pressed && { opacity: 0.75 },
+          ]}
+        >
+          {u.avatarUrl ? (
+            <Image source={{ uri: u.avatarUrl }} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
+          ) : u.name.trim() ? (
+            <T v="h1" color={colors.rose}>{u.name.trim()[0].toUpperCase()}</T>
+          ) : (
+            <Ionicons name="person-outline" size={26} color={colors.rose} />
+          )}
+        </Pressable>
         <View style={{ flex: 1 }}>
           {u.name.trim() ? <T v="title">{u.name}</T> : <T v="title" color={colors.muted}>ADD YOUR NAME</T>}
           {u.email ? <T v="caption" color={colors.muted}>{u.email}</T> : null}
           <T v="caption" color={colors.muted}>{u.timezone ? `${u.timezone} / ${u.currency}` : u.currency}</T>
         </View>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={u.name.trim() ? 'Edit name' : 'Add your name'}
-          onPress={() => { setName(u.name); setEditing(true); }}
-          style={({ pressed }) => [{ width: hit, height: hit, alignItems: 'center', justifyContent: 'center' }, pressed && { opacity: 0.6 }]}
-        >
-          <Ionicons name="create-outline" size={22} color={colors.rose} />
-        </Pressable>
+        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Manage profile picture"
+            onPress={() => setAvatarOpen(true)}
+            style={({ pressed }) => [{ width: hit, height: hit, alignItems: 'center', justifyContent: 'center' }, pressed && { opacity: 0.6 }]}
+          >
+            <Ionicons name="camera-outline" size={20} color={colors.aura} />
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={u.name.trim() ? 'Edit name' : 'Add your name'}
+            onPress={() => { setName(u.name); setEditing(true); }}
+            style={({ pressed }) => [{ width: hit, height: hit, alignItems: 'center', justifyContent: 'center' }, pressed && { opacity: 0.6 }]}
+          >
+            <Ionicons name="create-outline" size={22} color={colors.rose} />
+          </Pressable>
+        </View>
       </Card>
+
+      {resetResult ? (
+        <Card style={{ borderColor: colors.aura, gap: space.xs }}>
+          <T v="caption" color={colors.aura}>{resetResult}</T>
+        </Card>
+      ) : null}
 
       <View>
         <SectionHeader label="PREFERENCES" />
@@ -143,6 +238,31 @@ export default function ProfileScreen() {
               onInc={() => actions.updateUser({ sleepGoalHours: Math.min(10, u.sleepGoalHours + 0.5) })}
             />
           </Row>
+          <Divider />
+          <Row
+            title="ANNUAL READING GOAL"
+            hint={`PROGRESS: ${s.books.readThisYear} OF ${s.books.goalThisYear} COMPLETED`}
+          >
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
+              <Stepper
+                value={String(s.books.goalThisYear)}
+                unit="BOOKS"
+                decLabel="Decrease annual reading goal by 1 book"
+                incLabel="Increase annual reading goal by 1 book"
+                decDisabled={s.books.goalThisYear <= 1}
+                onDec={() => actions.setBooksGoal(Math.max(1, s.books.goalThisYear - 1))}
+                onInc={() => actions.setBooksGoal(s.books.goalThisYear + 1)}
+              />
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Set custom annual reading goal"
+                onPress={() => { setGoalDraft(String(s.books.goalThisYear)); setGoalOpen(true); }}
+                style={({ pressed }) => [{ width: hit, height: hit, alignItems: 'center', justifyContent: 'center' }, pressed && { opacity: 0.6 }]}
+              >
+                <Ionicons name="create-outline" size={18} color={colors.rose} />
+              </Pressable>
+            </View>
+          </Row>
         </Card>
       </View>
 
@@ -164,15 +284,108 @@ export default function ProfileScreen() {
         <SectionHeader label="DATA" />
         <View style={{ gap: space.sm }}>
           <Button label="EXPORT DATA" variant="secondary" onPress={() => { void actions.exportData(); }} />
-          <Button label="RESET ALL DATA" variant="ghost" onPress={confirmReset} />
+          <Button label="RESET ALL DATA" variant="ghost" onPress={openResetFlow} />
         </View>
+      </View>
+
+      <View>
+        <SectionHeader label="ACCOUNT & SYNC" />
+        <Card style={{ gap: space.md }}>
+          <Row title="CLOUD SYNC" hint={ui.sync.lastError ?? (ui.sync.lastSyncedAt ? `LAST SYNCED ${new Date(ui.sync.lastSyncedAt).toLocaleTimeString()}` : undefined)}>
+            <T v="caption" color={ui.sync.status === 'error' ? colors.rose : colors.aura}>{syncLabel}</T>
+          </Row>
+          <Divider />
+          <View style={{ gap: space.sm }}>
+            <Button label="SYNC NOW" variant="secondary" onPress={() => { void actions.syncNow(); }} disabled={ui.sync.status === 'syncing'} />
+            <Button
+              label={signingOut ? 'SIGNING OUT...' : 'SIGN OUT'}
+              variant="ghost"
+              disabled={signingOut}
+              onPress={() => {
+                setSigningOut(true);
+                void signOut().finally(() => setSigningOut(false));
+              }}
+            />
+          </View>
+        </Card>
       </View>
 
       <T v="micro" color={colors.muted} style={{ textAlign: 'center' }}>V1.0</T>
 
+      {/* Edit Name Sheet */}
       <Sheet visible={editing} onClose={() => setEditing(false)} title="EDIT NAME">
         <Field label="NAME" value={name} onChangeText={setName} autoFocus autoCapitalize="words" returnKeyType="done" onSubmitEditing={saveName} />
         <Button label="SAVE" onPress={saveName} disabled={!name.trim()} />
+      </Sheet>
+
+      {/* Annual Reading Goal Custom Input Sheet */}
+      <Sheet visible={goalOpen} onClose={() => setGoalOpen(false)} title="ANNUAL READING GOAL">
+        <Field
+          label="BOOKS PER YEAR"
+          value={goalDraft}
+          onChangeText={(t) => setGoalDraft(t.replace(/[^0-9]/g, ''))}
+          keyboardType="number-pad"
+          placeholder="12"
+          autoFocus
+          returnKeyType="done"
+          onSubmitEditing={saveBooksGoal}
+        />
+        <Button label="SAVE GOAL" onPress={saveBooksGoal} disabled={!goalDraft.trim() || Number.parseInt(goalDraft, 10) < 1} />
+      </Sheet>
+
+      {/* Profile Image Picker Sheet */}
+      <ProfileImagePicker
+        visible={avatarOpen}
+        currentAvatarUrl={u.avatarUrl}
+        userName={u.name}
+        onClose={() => setAvatarOpen(false)}
+        onUpload={(asset) => actions.uploadAvatar(asset)}
+        onRemove={() => actions.removeAvatar()}
+      />
+
+      {/* Reset Confirmation Step 1 */}
+      <Sheet visible={resetStep === 'confirm'} onClose={() => setResetStep(null)} title="RESET ALL DATA">
+        <Card style={{ gap: space.sm, borderColor: colors.rose }}>
+          <T v="micro" color={colors.rose}>DESTRUCTIVE ACTION</T>
+          <T v="body">
+            ARE YOU SURE YOU WANT TO DELETE ALL THE DATA ASSOCIATED WITH YOUR PROMISE PROFILE? THIS ACTION CANNOT BE UNDONE.
+          </T>
+        </Card>
+        <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: space.sm }}>
+          <Button label="CANCEL" variant="secondary" onPress={() => setResetStep(null)} />
+          <Button label="CONTINUE" onPress={() => setResetStep('password')} />
+        </View>
+      </Sheet>
+
+      {/* Reset Confirmation Step 2 (Password Reauthentication) */}
+      <Sheet
+        visible={resetStep === 'password'}
+        onClose={() => { if (!resetBusy) setResetStep(null); }}
+        title="CONFIRM PASSWORD"
+      >
+        <T v="body" color={colors.muted}>
+          ENTER YOUR ACCOUNT PASSWORD TO REAUTHENTICATE AND PERMANENTLY RESET ALL YOUR DATA.
+        </T>
+        <Field
+          label="ACCOUNT PASSWORD"
+          value={resetPassword}
+          onChangeText={(v) => { setResetPassword(v); setResetError(null); }}
+          secureTextEntry
+          autoCapitalize="none"
+          placeholder="••••••••"
+          autoFocus
+          returnKeyType="done"
+          onSubmitEditing={() => { void executeReset(); }}
+        />
+        {resetError ? <T v="caption" color={colors.rose}>{resetError}</T> : null}
+        <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: space.sm }}>
+          <Button label="CANCEL" variant="secondary" onPress={() => setResetStep(null)} disabled={resetBusy} />
+          <Button
+            label={resetBusy ? 'RESETTING...' : 'CONFIRM RESET'}
+            onPress={() => { void executeReset(); }}
+            disabled={resetBusy || !resetPassword}
+          />
+        </View>
       </Sheet>
     </Screen>
   );

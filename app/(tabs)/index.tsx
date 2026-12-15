@@ -88,7 +88,8 @@ export default function HomeScreen() {
           <T v="caption" color={colors.muted}>/ {formatNumber(s.water.goalMl)} ML</T>
         </View>
         <ProgressBar value={waterPct / 100} height={6} />
-        <View style={{ flexDirection: 'row', gap: space.sm, marginTop: space.md }}>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, marginTop: space.md }}>
+          <ChipButton label="+100" a11y="Add 100 millilitres of water" onPress={() => actions.logWater(100)} />
           <ChipButton label="+250" a11y="Add 250 millilitres of water" onPress={() => actions.logWater(250)} />
           <ChipButton label="+500" a11y="Add 500 millilitres of water" onPress={() => actions.logWater(500)} />
           <ChipButton label="LOG" a11y="Open water log" onPress={() => router.push('/water')} />
@@ -97,9 +98,15 @@ export default function HomeScreen() {
     );
   }
   if (on.fitness) {
+    const fitnessCadence =
+      fitness.weekGoal > 0
+        ? `${fitness.weekSessions}/${fitness.weekGoal} THIS WEEK`
+        : fitness.weekSessions > 0
+          ? `${fitness.weekSessions} THIS WEEK`
+          : 'NO SPLIT SET';
     vitals.push(
       <Card key="fitness" style={styles.compact} onPress={() => router.push('/fitness')} accessibilityLabel="Training cadence. Open fitness log">
-        <CardHead label="TRAINING CADENCE" figure={`${fitness.weekSessions}/${fitness.weekGoal} THIS WEEK`} figureColor={colors.aura} />
+        <CardHead label="TRAINING CADENCE" figure={fitnessCadence} figureColor={colors.aura} />
         <T v="bodyLg" numberOfLines={2} color={fitness.nextSession ? colors.silver : colors.muted}>{fitness.nextSession || 'NO SESSION PLANNED'}</T>
         {fitness.lastWorkout ? <T v="caption" color={colors.muted} style={{ marginTop: space.xs }}>PREVIOUS: {fitness.lastWorkout}</T> : null}
         <View style={{ flexGrow: 1 }} />
@@ -154,8 +161,15 @@ export default function HomeScreen() {
     );
   }
 
+  const fitnessModuleNote =
+    fitness.weekGoal > 0
+      ? `${fitness.weekSessions}/${fitness.weekGoal} THIS WEEK`
+      : fitness.weekSessions > 0
+        ? `${fitness.weekSessions} THIS WEEK`
+        : 'NO SPLIT SET';
+
   const modules: { key: ModuleKey; label: string; route: '/fitness' | '/expenses' | '/books' | '/water' | '/sleep'; note: string }[] = [
-    { key: 'fitness', label: 'FITNESS', route: '/fitness', note: `${fitness.weekSessions}/${fitness.weekGoal} THIS WEEK` },
+    { key: 'fitness', label: 'FITNESS', route: '/fitness', note: fitnessModuleNote },
     { key: 'expenses', label: 'EXPENSES', route: '/expenses', note: hasBudget ? `${formatMoney(expenses.monthBudget - expenses.monthSpent, cur)} LEFT` : 'SET A BUDGET' },
     { key: 'books', label: 'BOOKS', route: '/books', note: book ? `${bookPct}% OF ${book.title}` : 'NO BOOK STARTED' },
     { key: 'water', label: 'WATER', route: '/water', note: `${waterPct}% OF TARGET` },
@@ -320,7 +334,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   chipBtn: {
-    flex: 1,
+    flexBasis: '44%',
+    flexGrow: 1,
     minHeight: hit,
     alignItems: 'center',
     justifyContent: 'center',
